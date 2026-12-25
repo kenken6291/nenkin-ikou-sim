@@ -49,7 +49,29 @@ let q=E.simulate({...S,spBirth:'1972-04-10'});assert.equal(q.months.find(x=>x.sp
 assert.equal(r.months.find(x=>x.ym==='2029-05').spHealth,0);assert(r.months.find(x=>x.ym==='2029-08').spHealth>0);
 for(const y of r.years){near(y.net,y.ownNet+y.spIncome-y.spCost,8,'世帯');assert(Number.isFinite(y.balance));}
 q=E.simulate({...S,spKisoStart:840,spKoseiStart:840});near(q.months.find(x=>x.ym==='2039-05').spKiso,70000*1.42);
-q=E.simulate({...S,spWork:80000,spWorkUntil:62});assert.equal(q.months.filter(x=>x.spWork>0).at(-1).ym,'2031-04');
+q=E.simulate({...S,spWork:80000,spWorkUntil:62});assert.equal(q.months.filter(x=>x.spWork>0).at(-1).ym,'2031-04','旧データの引き継ぎ');assert.equal(q.months[0].spWork,80000);
+// ---- 配偶者の収入（1969-04-10生まれ）
+const job=(o)=>({name:'パート',type:'employee',payMode:'monthly',monthly:80000,daysPerWeek:3,hoursPerDay:5,bonus:0,fromAge:57,untilAge:63,...o});
+q=E.simulate({...S,startYear:2027,spPhases:[job({fromAge:59})]});
+assert.equal(q.months.find(x=>x.spWork>0).ym,'2028-05');assert.equal(q.months.filter(x=>x.spWork>0).at(-1).ym,'2032-04');
+assert.equal(q.months.find(x=>x.ym==='2028-06').spCost,0,'扶養内なら負担なし');
+// 週30時間・月20万：自分の社会保険
+q=E.simulate({...S,startYear:2027,spPhases:[job({monthly:200000,daysPerWeek:5,hoursPerDay:6,bonus:200000,untilAge:67})]});
+{const x=q.months.find(v=>v.ym==='2028-02');near(x.spPensionPrem,200000*.183/2);near(x.spHealth,200000*(.0985+.0023)/2);near(x.spCare,200000*.0162/2);near(x.spEmpPrem,1000);assert.equal(x.spKokunen,0);}
+near(q.months.find(x=>x.ym==='2034-05').spKosei,20000+(200000*61+200000*5)*5.481/1000/12,300,'60歳以降の加入で増える');
+assert(q.years[1].incomeTax>r.years[1].incomeTax,'収入が増えると配偶者控除が減る');
+// 年収130万円以上で社会保険に入らない → 国民年金と国保
+q=E.simulate({...S,startYear:2027,spPhases:[job({monthly:120000,shaho:'no'})]});{const x=q.months.find(v=>v.ym==='2028-06');assert.equal(x.spKokunen,17920);assert(x.spHealth>0);}
+// 在職による停止：65万＋20万−65万の半分
+q=E.simulate({...S,startYear:2027,spBirth:'1961-01-10',spKosei65:200000,spPhases:[job({monthly:650000,daysPerWeek:5,hoursPerDay:8,fromAge:65,untilAge:69})]});near(q.months.find(x=>x.ym==='2027-02').spKosei,100000,3000,'在職停止');
+// 自営は経費を引く
+q=E.simulate({...S,startYear:2027,spPhases:[job({type:'gig',monthly:100000,expenseRate:30})]});near(q.months.find(x=>x.ym==='2027-06').spWork,70000);
+for(const y of q.years)near(y.net,y.ownNet+y.spIncome-y.spCost,8);
+// 試算より前に繰下げ受給を始めている
+q=E.simulate({birth:'1955-06-15',spOn:true,spBirth:'1955-06-15',kisoStart:840,koseiStart:840,spKisoStart:840,spKoseiStart:840,spKosei65:50000,phases:[],startYear:2027});near(q.months[0].kosei,142000);near(q.months[0].spKosei,71000);
+// ---- 物価上昇率
+q=E.simulate({livingUp:2,pensionUp:1});near(q.years[1].living,base.years[1].living*1.02,2);near(q.years[10].living,base.years[10].living*1.02**10,20);near(q.years[10].kiso,base.years[10].kiso*(1.01**9*3+1.01**10*9)/12,20);near(q.years[5].real*1.02**5,q.years[5].balance,2);assert.equal(base.years[5].real,base.years[5].balance);
+near(E.simulate({livingUp:2,travelPct:0}).years[3].travel,Math.floor(200000*1.02**3/1000)*1000);
 q=E.simulate({...S,spBirth:'1955-03-03'});assert(q.months[0].spKiso>0&&q.months.at(-1).spHealth>0);
 assert(!JSON.stringify(E.summarize(r)).includes('1969'));
 // ---- 利息

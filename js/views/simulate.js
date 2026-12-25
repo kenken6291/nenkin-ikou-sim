@@ -1,12 +1,12 @@
 /** 試算タブ：入力と結果 */
-import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.2.0';
-import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.2.0';
-import { api } from '../api.js?v=1.2.0';
-import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.2.0';
-import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.2.0';
-import { speakButton } from '../speech.js?v=1.2.0';
-import { settings } from '../state.js?v=1.2.0';
-import { RATES } from '../rates.js?v=1.2.0';
+import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.3.0';
+import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.3.0';
+import { api } from '../api.js?v=1.3.0';
+import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.3.0';
+import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.3.0';
+import { speakButton } from '../speech.js?v=1.3.0';
+import { settings } from '../state.js?v=1.3.0';
+import { RATES } from '../rates.js?v=1.3.0';
 
 export function simulateView(root, { onNeedLogin }) {
   const form = h('div', { class: 'form' }), out = h('div', { class: 'result' }), bar = h('div', { class: 'savebar' });
@@ -56,35 +56,54 @@ export function simulateView(root, { onNeedLogin }) {
 
   function draw() {
     const p = state.params;
-    const phases = h('div');
-    const setPhase = (i, patch, redraw) => { const list = p.phases.map((f, k) => (k === i ? { ...f, ...patch } : f)); set({ phases: list }); if (redraw) drawPhases(); };
-    function drawPhases() {
-      clear(phases, p.phases.map((f, i) => {
-        const info = h('p', { class: 'calc' });
-        const upd = () => { const g = state.params.phases[i]; if (!g) return; info.textContent = g.type === 'none' ? '' : `月${man(phaseMonthly(g))}、週${Math.round(g.daysPerWeek * g.hoursPerDay * 10) / 10}時間、${phaseShaho(g) ? '社会保険に入る' : '社会保険に入らない'}`; };
-        const sp = (patch, re) => { setPhase(i, patch, re); upd(); };
-        const el = h('fieldset', { class: 'phase' }, h('legend', {}, `${i + 1}番目の働き方`),
-          field('名前', h('input', { value: f.name, maxlength: 30, oninput: (e) => sp({ name: e.target.value }) })),
-          h('div', { class: 'grid2 until' },
-            field('勤務形態', select(f.type, [['employee', '会社で働く'], ['gig', '業務委託・自営'], ['none', '働かない']], (v) => sp({ type: v }, true))),
-            field('いつまで', h('div', { class: 'num' }, h('input', { type: 'number', min: 55, max: 100, value: f.untilAge, 'aria-label': '終わる年齢', oninput: (e) => e.target.value && sp({ untilAge: +e.target.value }) }), h('span', {}, '歳'), h('input', { type: 'number', min: 0, max: 11, value: f.untilMonth, 'aria-label': '終わる月', oninput: (e) => sp({ untilMonth: +e.target.value || 0 }) }), h('span', {}, 'か月')))),
-          f.type !== 'none' ? [
-            h('div', { class: 'grid2' },
-              field('収入の決め方', select(f.payMode, [['monthly', '月額'], ['hourly', '時給']], (v) => sp({ payMode: v }, true))),
-              f.payMode === 'monthly' ? field('月収（額面）', number(f.monthly, (v) => sp({ monthly: v }), { unit: '万円', scale: 10000 })) : field('時給', number(f.hourly, (v) => sp({ hourly: v }), { unit: '円' })),
-              field('週の勤務日数', number(f.daysPerWeek, (v) => sp({ daysPerWeek: v }), { unit: '日', max: 7 })),
-              field('1日の時間', number(f.hoursPerDay, (v) => sp({ hoursPerDay: v }), { unit: '時間', max: 24 })),
-              f.type === 'employee' ? field('賞与（年）', number(f.bonus, (v) => sp({ bonus: v }), { unit: '万円', scale: 10000 }), '6月と12月に半分ずつ') : field('経費の割合', number(f.expenseRate, (v) => sp({ expenseRate: v }), { unit: '%', max: 100 })),
-              f.type === 'employee' ? field('社会保険', select(f.shaho, [['auto', '自動で判定'], ['yes', '入る'], ['no', '入らない']], (v) => sp({ shaho: v })), '自動：週20時間以上なら入る（従業員51人以上の会社を想定）') : null), info] : null,
-          h('button', { type: 'button', class: 'text danger-text', onclick: () => { set({ phases: p.phases.filter((_, k) => k !== i) }); drawPhases(); } }, 'この働き方を消す'));
-        upd();
-        return el;
-      }), p.phases.length < 8 ? h('button', { type: 'button', class: 'sub', onclick: () => {
-        const l = p.phases[p.phases.length - 1];
-        set({ phases: [...p.phases, { ...(l || { type: 'employee', payMode: 'hourly', monthly: 100000, hourly: 1300, daysPerWeek: 2, hoursPerDay: 5, bonus: 0, shaho: 'auto', expenseRate: 0 }), name: '次の働き方', untilAge: Math.min(100, (l ? l.untilAge : 65) + 3), untilMonth: 0 }] }); drawPhases();
-      } }, '働き方を追加') : null);
-    }
-    drawPhases();
+    /** 働き方の一覧。本人は「いつまで」、配偶者は「何歳から何歳まで」で区切る */
+    const phaseEditor = (key, spouse) => {
+      const box = h('div');
+      const list = () => state.params[key];
+      const ageBox = (value, label, min, max, on) => h('input', { type: 'number', min, max, value, 'aria-label': label, oninput: (e) => e.target.value !== '' && on(+e.target.value) });
+      function drawPhases() {
+        clear(box, list().map((f, i) => {
+          const info = h('p', { class: 'calc' });
+          const upd = () => {
+            const g = list()[i];
+            if (!g) return;
+            const bad = spouse && g.fromAge >= g.untilAge;
+            info.classList.toggle('over', bad);
+            info.textContent = bad ? '働き終える年齢を、働き始める年齢より後にしてください' : g.type === 'none' ? '' : `月${man(phaseMonthly(g))}、週${Math.round(g.daysPerWeek * g.hoursPerDay * 10) / 10}時間、${phaseShaho(g) ? '社会保険に入る' : '社会保険に入らない'}`;
+          };
+          const sp = (patch, re) => { set({ [key]: list().map((x, k) => (k === i ? { ...x, ...patch } : x)) }); if (re) drawPhases(); else upd(); };
+          const el = h('fieldset', { class: `phase ${spouse ? 'sp' : ''}` }, h('legend', {}, spouse ? `配偶者の仕事 ${i + 1}` : `${i + 1}番目の働き方`),
+            field('名前', h('input', { value: f.name, maxlength: 30, oninput: (e) => sp({ name: e.target.value }) })),
+            h('div', { class: 'grid2 until' },
+              field('勤務形態', select(f.type, [['employee', '会社で働く'], ['gig', '業務委託・自営'], ...(spouse ? [] : [['none', '働かない']])], (v) => sp({ type: v }, true))),
+              spouse
+                ? field('働く年齢', h('div', { class: 'num' }, ageBox(f.fromAge, '働き始める年齢', 15, 99, (v) => sp({ fromAge: v })), h('span', {}, '歳から'), ageBox(f.untilAge, '働き終える年齢', 16, 100, (v) => sp({ untilAge: v })), h('span', {}, '歳まで')))
+                : field('いつまで', h('div', { class: 'num' }, ageBox(f.untilAge, '終わる年齢', 55, 100, (v) => sp({ untilAge: v })), h('span', {}, '歳'), ageBox(f.untilMonth, '終わる月', 0, 11, (v) => sp({ untilMonth: v })), h('span', {}, 'か月')))),
+            f.type !== 'none' ? [
+              h('div', { class: 'grid2' },
+                field('収入の決め方', select(f.payMode, [['monthly', '月額'], ['hourly', '時給']], (v) => sp({ payMode: v }, true))),
+                f.payMode === 'monthly' ? field('月収（額面）', number(f.monthly, (v) => sp({ monthly: v }), { unit: '万円', scale: 10000 })) : field('時給', number(f.hourly, (v) => sp({ hourly: v }), { unit: '円' })),
+                field('週の勤務日数', number(f.daysPerWeek, (v) => sp({ daysPerWeek: v }), { unit: '日', max: 7 })),
+                field('1日の時間', number(f.hoursPerDay, (v) => sp({ hoursPerDay: v }), { unit: '時間', max: 24 })),
+                f.type === 'employee' ? field('賞与（年）', number(f.bonus, (v) => sp({ bonus: v }), { unit: '万円', scale: 10000 }), '6月と12月に半分ずつ') : field('経費の割合', number(f.expenseRate, (v) => sp({ expenseRate: v }), { unit: '%', max: 100 })),
+                f.type === 'employee' ? field('社会保険', select(f.shaho, [['auto', '自動で判定'], ['yes', '入る'], ['no', '入らない']], (v) => sp({ shaho: v })), '自動：週20時間以上なら入る（従業員51人以上の会社を想定）') : null), info] : null,
+            h('button', { type: 'button', class: 'text danger-text', onclick: () => { set({ [key]: list().filter((_, k) => k !== i) }); drawPhases(); } }, spouse ? 'この仕事を消す' : 'この働き方を消す'));
+          upd();
+          return el;
+        }), list().length < 8 ? h('button', { type: 'button', class: 'sub', onclick: () => {
+          const l = list()[list().length - 1];
+          if (spouse) {
+            // 始めの年の1月の時点の年齢から
+            const from = l ? l.untilAge : Math.max(15, state.params.startYear - Number(state.params.spBirth.slice(0, 4)) - 1);
+            set({ [key]: [...list(), { type: 'employee', payMode: 'monthly', monthly: 80000, hourly: 1200, daysPerWeek: 3, hoursPerDay: 5, bonus: 0, shaho: 'auto', expenseRate: 0, ...l, name: l ? '次の仕事' : 'パート', fromAge: from, untilAge: Math.min(100, l ? from + 5 : Math.max(from + 1, 65)), untilMonth: 0 }] });
+          } else set({ [key]: [...list(), { ...(l || { type: 'employee', payMode: 'hourly', monthly: 100000, hourly: 1300, daysPerWeek: 2, hoursPerDay: 5, bonus: 0, shaho: 'auto', expenseRate: 0 }), name: '次の働き方', untilAge: Math.min(100, (l ? l.untilAge : 65) + 3), untilMonth: 0 }] });
+          drawPhases();
+        } }, spouse ? '配偶者の収入を追加' : '働き方を追加') : null);
+      }
+      drawPhases();
+      return box;
+    };
+    const phases = phaseEditor('phases', false);
 
     const range = (key, label, other, birth) => {
       const text = h('output', {});
@@ -107,7 +126,7 @@ export function simulateView(root, { onNeedLogin }) {
       spJust = true;
       set({ spOn: on, spouse: on ? 'auto' : p.spouse === 'auto' ? 'none' : p.spouse });
       const y = scrollY; draw(); scrollTo(0, y); form.querySelector('#sp-on')?.focus({ preventScroll: true });
-    }, id: 'sp-on' }), '配偶者の年金と年齢を計算に入れる'),
+    }, id: 'sp-on' }), '配偶者の年齢・年金・収入を計算に入れる'),
     p.spOn ? [
       h('p', { class: 'hint' }, '手取りは、2人を合わせた世帯の金額になります。年金額は配偶者の「ねんきん定期便」の年額を12で割って入れてください。'),
       h('div', { class: 'grid2' },
@@ -116,9 +135,8 @@ export function simulateView(root, { onNeedLogin }) {
         field('配偶者の基礎年金（65歳の月額）', number(p.spKiso65, (v) => set({ spKiso65: v }), { unit: '円' })),
         field('配偶者の厚生年金（65歳の月額）', number(p.spKosei65, (v) => set({ spKosei65: v }), { unit: '円' }))),
       range('spKisoStart', '配偶者の基礎年金の受給開始', 'spKoseiStart', 'spBirth'), range('spKoseiStart', '配偶者の厚生年金の受給開始', 'spKisoStart', 'spBirth'),
-      h('div', { class: 'grid2' },
-        field('配偶者の仕事の手取り（月）', number(p.spWork, (v) => set({ spWork: v }), { unit: '万円', scale: 10000 }), '税金と保険料を引いた額。働いていなければ0'),
-        field('何歳まで働くか', number(p.spWorkUntil, (v) => set({ spWorkUntil: v }), { unit: '歳まで', step: 1 })))] : null);
+      h('h3', { class: 'sub-head' }, '配偶者の収入'), h('p', { class: 'hint' }, '額面で入れてください。税金と保険料は自動で計算します。働いていなければ、入れなくてかまいません。'),
+      phaseEditor('spPhases', true)] : null);
     const spAge = h('b');
     const showAge = () => { const s = state.result?.years[0]; spAge.textContent = s && s.spAge !== null ? `${s.y}年末に${s.spAge}歳（あなたは${s.age}歳）` : ''; };
     showAge();
@@ -140,7 +158,9 @@ export function simulateView(root, { onNeedLogin }) {
         h('div', { class: 'grid2' }, field('加給年金（月額）', number(p.kakyu, (v) => set({ kakyu: v }), { unit: '円' }), `年下の配偶者がいて、厚生年金に20年以上入った人が対象。満額は月${Math.floor(RATES.spouse.kakyuYear / 12).toLocaleString()}円`), p.spOn ? h('p', { class: 'hint' }, '加給年金は、配偶者が65歳になる月で自動的に終わります。') : field('加給年金を受ける年齢', number(p.kakyuUntilAge, (v) => set({ kakyuUntilAge: v }), { unit: '歳まで' })))),
       spouseSec(),
       sec('暮らしと旅行', true, h('div', { class: 'grid2' },
-        field('毎月の生活費', number(p.living, (v) => set({ living: v }), { unit: '万円', scale: 10000 })),
+        field('毎月の生活費', number(p.living, (v) => set({ living: v }), { unit: '万円', scale: 10000 }), '始めの年の物価で'),
+        field('物価上昇率（年）', number(p.livingUp, (v) => set({ livingUp: v }), { unit: '%', min: -5, max: 10 }), '生活費と、旅行の取り崩し額・上限が毎年この割合で増えます'),
+        field('年金の改定率（年）', number(p.pensionUp, (v) => set({ pensionUp: v }), { unit: '%', min: -5, max: 10 }), '年金が毎年増える割合。物価上昇率より低めに入れると、慎重な試算になります'),
         field('家族の手取り（月）', number(p.family, (v) => set({ family: v }), { unit: '万円', scale: 10000 }), p.spOn ? '配偶者の分は「配偶者」の欄に入れてください' : ''),
         field('今の貯蓄', number(p.savings, (v) => set({ savings: v }), { unit: '万円', scale: 10000 })),
         field('貯蓄の利率（年）', number(p.savingsRate, (v) => set({ savingsRate: v }), { unit: '%', max: 20 }), '税引き前の利率。利息から税金20.315%を引いて足します'),
@@ -156,9 +176,7 @@ export function simulateView(root, { onNeedLogin }) {
         field('国保の所得割', number(p.kokuhoRate, (v) => set({ kokuhoRate: v }), { unit: '%' }), '目安の値です'),
         field('国保の均等割（年）', number(p.kokuhoHead, (v) => set({ kokuhoHead: v }), { unit: '円' }), '目安の値です'),
         field('介護保険の基準額（月）', number(p.care1Base, (v) => set({ care1Base: v }), { unit: '円' }), '65歳から。全国平均は6,225円'),
-        field('その他の所得控除（年）', number(p.otherDeduction, (v) => set({ otherDeduction: v }), { unit: '万円', scale: 10000 }), 'iDeCo、生命保険料控除など'),
-        field('年金の改定（年）', number(p.pensionUp, (v) => set({ pensionUp: v }), { unit: '%', min: -5 })),
-        field('生活費の上昇（年）', number(p.livingUp, (v) => set({ livingUp: v }), { unit: '%', min: -5 })))));
+        field('その他の所得控除（年）', number(p.otherDeduction, (v) => set({ otherDeduction: v }), { unit: '万円', scale: 10000 }), 'iDeCo、生命保険料控除など'))));
     refs.forEach((f) => f());
     resultView(out, state.result); drawBar();
   }

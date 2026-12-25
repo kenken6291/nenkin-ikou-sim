@@ -1,6 +1,6 @@
 /** 画面全体で共有する状態 */
-import { DEFAULT_PARAMS, simulate, summarize } from './engine.js?v=1.2.0';
-import { api } from './api.js?v=1.2.0';
+import { DEFAULT_PARAMS, simulate, summarize, migrate } from './engine.js?v=1.3.0';
+import { api } from './api.js?v=1.3.0';
 
 const DRAFT = 'ikou-sim-draft';
 const copyOf = (o) => JSON.parse(JSON.stringify(o));
@@ -30,20 +30,20 @@ export function setParams(patch) {
   recalc();
 }
 export function resetSim(params, title) {
-  Object.assign(state, { sim: null, title: title || 'わたしの移行プラン', params: copyOf({ ...DEFAULT_PARAMS, ...(params || {}) }), events: [], media: [], dirty: false, chat: [] });
+  Object.assign(state, { sim: null, title: title || 'わたしの移行プラン', params: copyOf({ ...DEFAULT_PARAMS, ...migrate(params) }), events: [], media: [], dirty: false, chat: [] });
   try { sessionStorage.removeItem(DRAFT); } catch { /* 何もしない */ }
   recalc();
 }
 export function restoreDraft() {
   try {
     const d = JSON.parse(sessionStorage.getItem(DRAFT));
-    if (d?.params) { Object.assign(state, { title: d.title || state.title, params: { ...copyOf(DEFAULT_PARAMS), ...d.params }, dirty: true }); }
+    if (d?.params) { Object.assign(state, { title: d.title || state.title, params: { ...copyOf(DEFAULT_PARAMS), ...migrate(d.params) }, dirty: true }); }
   } catch { /* 下書きなし */ }
 }
 export async function openSim(simId) {
   const d = await api('sim.get', { simId });
   const { params, ...head } = d.sim;
-  Object.assign(state, { sim: head, title: head.title, params: { ...copyOf(DEFAULT_PARAMS), ...params }, events: d.events, media: d.media, dirty: false, chat: [] });
+  Object.assign(state, { sim: head, title: head.title, params: { ...copyOf(DEFAULT_PARAMS), ...migrate(params) }, events: d.events, media: d.media, dirty: false, chat: [] });
   recalc();
 }
 export async function saveSim() {
