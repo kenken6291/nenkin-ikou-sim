@@ -1,5 +1,5 @@
 /** SVGグラフ（外部ライブラリなし） */
-import { h, man, yen } from './ui.js?v=1.3.1';
+import { h, man, yen } from './ui.js?v=1.3.2';
 
 const NS = 'http://www.w3.org/2000/svg';
 const s = (tag, attrs, text) => {
@@ -40,7 +40,7 @@ function responsive(draw, height, label) {
   wrap.addEventListener('pointerleave', () => { tip.hidden = true; });
   return wrap;
 }
-const M = { l: 48, r: 8, t: 14, b: 40 };
+const M = { l: 64, r: 12, t: 14, b: 40 };
 function axis(svg, w, { min, max, step }, y) {
   for (let v = min; v <= max + 1; v += step) {
     svg.append(s('line', { x1: M.l, x2: w - M.r, y1: y(v), y2: y(v), class: Math.abs(v) < 1 ? 'zero' : 'grid' }));
@@ -100,7 +100,10 @@ export function lines({ lines: ls, height = 260, label, xText, xEvery = 5 }) {
     const y = (v) => M.t + (H - M.t - M.b) * (1 - (v - min) / (max - min || 1));
     const X = (v) => M.l + 6 + (w - M.l - M.r - 12) * (v - xs[0]) / (xs[xs.length - 1] - xs[0] || 1);
     axis(svg, w, sc, y);
-    xs.forEach((v) => { if (v % xEvery === 0) svg.append(s('text', { x: X(v), y: H - 16, 'text-anchor': 'middle', class: 'tick strong' }, xText(v))); });
+    // 目盛りの文字が重ならない間隔まで広げる
+    let gap = xEvery;
+    while (gap < 100 && X(xs[0] + gap) - X(xs[0]) < 52) gap += xEvery;
+    xs.forEach((v) => { if (v % gap === 0) svg.append(s('text', { x: X(v), y: H - 16, 'text-anchor': X(v) > w - 30 ? 'end' : 'middle', class: 'tick strong' }, xText(v))); });
     ls.forEach((l) => svg.append(s('path', { d: l.points.map((p, i) => `${i ? 'L' : 'M'}${X(p.x)},${y(p.y)}`).join(''), fill: 'none', stroke: l.color, 'stroke-width': 2.5, 'stroke-linejoin': 'round' })));
     const cross = s('line', { y1: M.t, y2: H - M.b, class: 'cross', visibility: 'hidden' });
     svg.append(cross);

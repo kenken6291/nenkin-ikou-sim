@@ -2,7 +2,7 @@
  * 計算エンジン（画面にもサーバーにも依存しない純粋な関数だけ）
  * 1月〜12月を月ごとに計算し、所得税は年末に確定させて各月へ割り戻します。
  */
-import { RATES } from './rates.js?v=1.3.1';
+import { RATES } from './rates.js?v=1.3.2';
 
 export const DEFAULT_PARAMS = {
   birth: '1964-06-15',
@@ -284,6 +284,7 @@ export function simulate(input, events = [], R = RATES) {
   }
 
   const months = [], years = [];
+  let keepBalance = p.savings; // 旅行にまったく使わなかった場合の貯蓄
   let balance = p.savings, lastStd = 0, shahoEnd = null;
   let fukkin = false, spKokunenNote = false, spStopNote = false;
 
@@ -465,13 +466,16 @@ export function simulate(input, events = [], R = RATES) {
     const travelEvent = sum(rows, (r) => r.travelEvent);
     const over = Math.max(0, travelEvent - travel);
     // 利息は月初の残高にかかり、税引き後の額が年末につく。手取りや旅行予算には入れない
-    let accrued = 0;
+    let accrued = 0, keepAccrued = 0;
     rows.forEach((r, i) => {
       r.travel = travel / 12;
       accrued += Math.max(0, balance) * p.savingsRate / 100 / 12;
       r.interest = i === 11 ? Math.floor(accrued * (1 - R.interestTax)) : 0;
       balance += r.surplus + r.lump - r.travel - r.otherEvent - (i === 11 ? over : 0) + r.interest;
       r.balance = balance;
+      keepAccrued += Math.max(0, keepBalance) * p.savingsRate / 100 / 12;
+      keepBalance += r.surplus + r.lump - r.otherEvent + (i === 11 ? Math.floor(keepAccrued * (1 - R.interestTax)) : 0);
+      r.balanceNoTravel = keepBalance;
     });
     const S = (k) => Math.round(sum(rows, (r) => r[k]));
     years.push({
@@ -485,7 +489,7 @@ export function simulate(input, events = [], R = RATES) {
       spKiso: S('spKiso'), spKosei: S('spKosei'), spWork: S('spWork'), spIncome: S('spIncome'), spCost: S('spCost'),
       living: S('living'), family: S('family'), surplus: Math.round(surplus),
       travel, travelEvent, otherEvent: S('otherEvent'), lump: S('lump'), interest: S('interest'),
-      workDays: S('workDays'), freeDays: 365 - S('workDays'), balance: Math.round(balance), real: Math.round(balance / price), // real は始めの年の物価に直した額
+      workDays: S('workDays'), freeDays: 365 - S('workDays'), balance: Math.round(balance), balanceNoTravel: Math.round(keepBalance), realNoTravel: Math.round(keepBalance / price), real: Math.round(balance / price), // real は始めの年の物価に直した額
       weekly: rows[11].weekly,
     });
     months.push(...rows);

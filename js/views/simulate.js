@@ -1,12 +1,12 @@
 /** 試算タブ：入力と結果 */
-import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.3.1';
-import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.3.1';
-import { api } from '../api.js?v=1.3.1';
-import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.3.1';
-import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.3.1';
-import { speakButton } from '../speech.js?v=1.3.1';
-import { settings } from '../state.js?v=1.3.1';
-import { RATES } from '../rates.js?v=1.3.1';
+import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.3.2';
+import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.3.2';
+import { api } from '../api.js?v=1.3.2';
+import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.3.2';
+import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.3.2';
+import { speakButton } from '../speech.js?v=1.3.2';
+import { settings } from '../state.js?v=1.3.2';
+import { RATES } from '../rates.js?v=1.3.2';
 
 export function simulateView(root, { onNeedLogin, onEvents }) {
   const form = h('div', { class: 'form' }), out = h('div', { class: 'result' }), bar = h('div', { class: 'savebar' });

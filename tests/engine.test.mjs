@@ -69,6 +69,9 @@ q=E.simulate({...S,startYear:2027,spPhases:[job({type:'gig',monthly:100000,expen
 for(const y of q.years)near(y.net,y.ownNet+y.spIncome-y.spCost,8);
 // 試算より前に繰下げ受給を始めている
 q=E.simulate({birth:'1955-06-15',spOn:true,spBirth:'1955-06-15',kisoStart:840,koseiStart:840,spKisoStart:840,spKoseiStart:840,spKosei65:50000,phases:[],startYear:2027});near(q.months[0].kosei,142000);near(q.months[0].spKosei,71000);
+// ---- 旅行予算を引く／引かない
+{let k=1e7;for(const y of base.years)k+=y.surplus;near(k,base.years.at(-1).balanceNoTravel,60);near(base.years.at(-1).balanceNoTravel-base.years.at(-1).balance,base.years.reduce((a,y)=>a+y.travel,0),60);}
+q=E.simulate({travelPct:0,travelDraw:0,savingsRate:2});assert.equal(q.years.at(-1).balance,q.years.at(-1).balanceNoTravel);
 // ---- 物価上昇率
 q=E.simulate({livingUp:2,pensionUp:1});near(q.years[1].living,base.years[1].living*1.02,2);near(q.years[10].living,base.years[10].living*1.02**10,20);near(q.years[10].kiso,base.years[10].kiso*(1.01**9*3+1.01**10*9)/12,20);near(q.years[5].real*1.02**5,q.years[5].balance,2);assert.equal(base.years[5].real,base.years[5].balance);
 near(E.simulate({livingUp:2,travelPct:0}).years[3].travel,Math.floor(200000*1.02**3/1000)*1000);

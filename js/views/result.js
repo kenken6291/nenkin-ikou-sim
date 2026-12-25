@@ -1,7 +1,7 @@
 /** 試算結果の表示（自分の試算と、共有された試算の両方で使う） */
-import { h, clear, man, yen, toast, download } from '../ui.js?v=1.3.1';
-import { bars, lines, COLORS } from '../charts.js?v=1.3.1';
-import { compareStarts, ageText } from '../engine.js?v=1.3.1';
+import { h, clear, man, yen, toast, download } from '../ui.js?v=1.3.2';
+import { bars, lines, COLORS } from '../charts.js?v=1.3.2';
+import { compareStarts, ageText } from '../engine.js?v=1.3.2';
 
 /** 働き方と年金の状態が同じ期間ごとにまとめる */
 export function stagesOf(result) {
@@ -80,8 +80,10 @@ export function resultView(root, result, { withCompare = true, onEvents } = {}) 
       onEvents && !result.years.some((v) => v.travelEvent || v.otherEvent) ? h('p', { class: 'hint' }, '旅行の予定と費用を入れると、その年の予算の横に並びます。') : null,
       bars({ grouped: true, height: 230, label: '旅行予算と予定の費用', series: [{ name: '旅行予算', color: COLORS.budget }, { name: '予定の費用', color: COLORS.ink }],
         data: result.years.map((v) => ({ label: `${v.age}歳`, sub: `${v.y}`, title: `${v.y}年（${v.age}歳）`, values: [v.travel, v.travelEvent], tip: [['旅行予算', yen(v.travel), COLORS.budget], ['予定の費用', yen(v.travelEvent), COLORS.ink], ['仕事のない日', `約${v.freeDays}日`]] })) })),
-    h('section', { class: 'card' }, h('h2', {}, '貯蓄の残り'), h('p', {}, `${last.y}年末（${last.age}歳）に ${man(last.balance)} の見込みです。${result.params.savingsRate ? `期間中につく利息は、税引き後の合計で ${man(result.years.reduce((t, v) => t + v.interest, 0))} です（年${result.params.savingsRate}%）。` : ''}${result.params.livingUp ? `${result.years[0].y}年の物価に直すと ${man(last.real)} にあたります。` : ''}`),
-      lines({ height: 230, label: '貯蓄の推移', lines: [{ name: '貯蓄', color: COLORS.work, points: result.years.map((v) => ({ x: v.age, y: v.balance })) }], xText: (v) => `${v}歳` })),
+    h('section', { class: 'card' }, h('h2', {}, '貯蓄の残り'), h('p', {}, `${last.y}年末（${last.age}歳）の見込みです。`),
+      h('div', { class: 'two-nums' }, [['旅行予算を引いた場合', last.balance, last.real, COLORS.work], ['旅行予算を引かない場合', last.balanceNoTravel, last.realNoTravel, COLORS.kosei]].map(([t, v, real, c]) => h('div', { style: `border-color:${c}` }, h('small', {}, t), h('b', { class: v < 0 ? 'over' : '' }, man(v)), result.params.livingUp ? h('small', {}, `${result.years[0].y}年の物価で ${man(real)}`) : null))),
+      h('p', { class: 'hint' }, `差は、期間中の旅行予算の合計 ${man(result.years.reduce((t, v) => t + v.travel, 0))}${result.years.some((v) => v.travelEvent > v.travel) ? 'と、予算を超えた予定の費用' : ''}${result.params.savingsRate ? 'と、その分の利息' : ''}です。${result.params.savingsRate ? `利息は年${result.params.savingsRate}%で、旅行予算を引いた場合は税引き後の合計で ${man(result.years.reduce((t, v) => t + v.interest, 0))} つきます。` : ''}`),
+      lines({ height: 260, label: '貯蓄の推移', lines: [{ name: '旅行予算を引いた場合', color: COLORS.work, points: result.years.map((v) => ({ x: v.age, y: v.balance })) }, { name: '旅行予算を引かない場合', color: COLORS.kosei, points: result.years.map((v) => ({ x: v.age, y: v.balanceNoTravel })) }], xText: (v) => `${v}歳` })),
     withCompare ? h('section', { class: 'card' }, h('h2', {}, '年金を何歳から受け取るか'), compareBox) : null);
   if (withCompare) {
     const cs = compareStarts(result.params), colors = [COLORS.work, COLORS.benefit, COLORS.kiso, COLORS.kosei];
@@ -95,7 +97,7 @@ export function resultView(root, result, { withCompare = true, onEvents } = {}) 
   }
 }
 
-const COLS = [['work', '仕事'], ['benefit', '継続給付'], ['kiso', '基礎年金'], ['kosei', '厚生年金'], ['incomeTax', '所得税'], ['resident', '住民税'], ['health', '健康保険'], ['care', '介護保険'], ['pensionPrem', '年金保険料'], ['empPrem', '雇用保険'], ['spKiso', '配偶者の基礎年金'], ['spKosei', '配偶者の厚生年金'], ['spWork', '配偶者の仕事'], ['spCost', '配偶者の税・保険料'], ['net', '手取り'], ['living', '生活費'], ['travel', '旅行予算'], ['interest', '利息（税引き後）'], ['balance', '貯蓄']];
+const COLS = [['work', '仕事'], ['benefit', '継続給付'], ['kiso', '基礎年金'], ['kosei', '厚生年金'], ['incomeTax', '所得税'], ['resident', '住民税'], ['health', '健康保険'], ['care', '介護保険'], ['pensionPrem', '年金保険料'], ['empPrem', '雇用保険'], ['spKiso', '配偶者の基礎年金'], ['spKosei', '配偶者の厚生年金'], ['spWork', '配偶者の仕事'], ['spCost', '配偶者の税・保険料'], ['net', '手取り'], ['living', '生活費'], ['travel', '旅行予算'], ['interest', '利息（税引き後）'], ['balance', '貯蓄（旅行予算を引く）'], ['balanceNoTravel', '貯蓄（引かない）']];
 const colsOf = (sp, rate) => COLS.filter(([k]) => (sp || !k.startsWith('sp')) && (rate || k !== 'interest')).map(([k, t]) => [k, k === 'net' && sp ? '世帯の手取り' : t]);
 const val = (r, k, monthly) => (monthly && k === 'work' ? r.wage + r.bonus + r.business : monthly && k === 'kosei' ? r.kosei + r.kakyu : r[k]);
 function dataTable(rows, monthly, sp, rate) {
@@ -129,7 +131,7 @@ export function aiContext(result, events) {
   return {
     単位: '円', 手取りの範囲: result.params.spOn ? '配偶者を含む世帯' : '本人', 受給開始: { 基礎年金: ageText(result.params.kisoStart), 厚生年金: ageText(result.params.koseiStart) },
     期間ごと: stagesOf(result).map((g) => ({ 期間: `${ageText(g.from.ageM)}〜${ageText(g.to.ageM)}`, 働き方: g.phase, 週の勤務日数: g.days, 仕事の月収: Math.round(g.work), 年金の月額: Math.round(g.pensionIn), ...(result.params.spOn ? { 配偶者の仕事: g.from.spPhase || 'なし', 配偶者の年齢: `${ageText(Math.max(0, g.from.spAgeM))}〜${ageText(g.to.spAgeM)}`, 配偶者の収入月額: Math.round(g.spIn) } : {}), 手取り月平均: Math.round(g.net), 旅行予算年額: Math.round(g.travel) })),
-    年ごと: result.years.map((v) => ({ 年: v.y, 年齢: v.age, 手取り: v.net, 生活費: v.living, 税金: v.incomeTax + v.resident, 社会保険料: v.health + v.care + v.pensionPrem + v.empPrem, 旅行予算: v.travel, 年末の貯蓄: v.balance })),
+    年ごと: result.years.map((v) => ({ 年: v.y, 年齢: v.age, 手取り: v.net, 生活費: v.living, 税金: v.incomeTax + v.resident, 社会保険料: v.health + v.care + v.pensionPrem + v.empPrem, 旅行予算: v.travel, 旅行予算を引いた年末の貯蓄: v.balance, 旅行予算を引かない年末の貯蓄: v.balanceNoTravel })),
     貯蓄の利率: `年${result.params.savingsRate}%（税引き前）`, 物価上昇率: `年${result.params.livingUp}%`, 年金の改定率: `年${result.params.pensionUp}%`, 注意点: result.notes, 予定: (events || []).slice(0, 20).map((e) => ({ 日付: e.date, 題名: e.title, 場所: e.place, 費用: e.budget })),
   };
 }
