@@ -2,7 +2,7 @@
  * 計算エンジン（画面にもサーバーにも依存しない純粋な関数だけ）
  * 1月〜12月を月ごとに計算し、所得税は年末に確定させて各月へ割り戻します。
  */
-import { RATES } from './rates.js?v=1.3.2';
+import { RATES } from './rates.js?v=1.4.0';
 
 export const DEFAULT_PARAMS = {
   birth: '1964-06-15',
@@ -23,6 +23,9 @@ export const DEFAULT_PARAMS = {
   kakyu: 0, kakyuUntilAge: 70,
   healthMode: 'kokuho',
   living: 230000,
+  // 死亡年の想定（0 = 想定しない）。その年の12月まで収入があるものとして計算する
+  deathYear: 0, spDeathYear: 0, aloneLiving: 70, izoku: 'auto',
+  expenses: [],     // 大きい出費 { name, year, amount }
   family: 0,
   // 配偶者（spOn が true のときだけ計算に入る）
   spOn: false, spBirth: '1967-04-10',
@@ -161,6 +164,11 @@ export function normalize(input) {
   p.endAge = clamp(Math.round(p.endAge), 61, 100);
   for (const k of ['prevSalary', 'wage60', 'kiso65', 'kosei65', 'kakyu', 'living', 'family', 'lump', 'otherDeduction',
     'travelDraw', 'travelCap', 'kokuhoHead', 'care1Base']) p[k] = Math.max(0, p[k]);
+  p.aloneLiving = clamp(p.aloneLiving, 0, 150);
+  if (!['auto', 'wife', 'none'].includes(p.izoku)) p.izoku = 'auto';
+  p.deathYear = Math.round(p.deathYear) >= p.startYear && p.deathYear <= 2100 ? Math.round(p.deathYear) : 0;
+  p.spDeathYear = p.spOn && Math.round(p.spDeathYear) >= p.startYear && p.spDeathYear <= 2100 ? Math.round(p.spDeathYear) : 0;
+  p.expenses = (Array.isArray(p.expenses) ? p.expenses : []).slice(0, 50).map((e) => ({ name: String(e.name || '').slice(0, 40), year: Math.round(num(e.year)), amount: Math.max(0, num(e.amount)) }));
   p.savingsRate = clamp(p.savingsRate, 0, 20);
   p.travelPct = clamp(p.travelPct, 0, 100);
   p.pensionUp = clamp(p.pensionUp, -5, 10); p.livingUp = clamp(p.livingUp, -5, 10);
@@ -202,7 +210,11 @@ export function simulate(input, events = [], R = RATES) {
   const { m0, birthday: birthdayMonth } = birthMonths(p.birth);
   const at = (months) => m0 + months;
   const A60 = at(720), A65 = at(780), A70 = at(840), M75 = birthdayMonth + 900;
-  const Y0 = p.startYear, Y1 = Math.max(Y0, Math.floor(at(p.endAge * 12) / 12));
+  const Y0 = p.startYear;
+  // 最後に残る人の死亡年が決まっていれば、その年まで計算する
+  const lastDeath = !p.spOn ? p.deathYear : p.deathYear && p.spDeathYear ? Math.max(p.deathYear, p.spDeathYear) : 0;
+  const Y1 = lastDeath || Math.max(Y0, Math.floor(at(p.endAge * 12) / 12));
+  const deadM = p.deathYear ? p.deathYear * 12 + 11 : Infinity, spDeadM = p.spDeathYear ? p.spDeathYear * 12 + 11 : Infinity;
   const hr = p.healthRate / 100;
 
   // ---- 年金の増減率
@@ -239,6 +251,7 @@ export function simulate(input, events = [], R = RATES) {
   if (p.spOn) { spTax[Y0 - 1] = spPast(Y0 - 1); spTax[Y0 - 2] = spPast(Y0 - 2); }
   /** 本人の税金で使う配偶者控除 */
   const spouseFor = (y, ownTotal) => {
+    if (p.spOn && y * 12 > spDeadM) return 'none';
     if (p.spouse !== 'auto') return p.spouse;
     const d = spouseDeduction(ownTotal, spTax[y].total, y * 12 + 11 >= sAt(840), R);
     return { ...d, dependent: spTax[y].total <= R.spouse.main };
@@ -277,6 +290,17 @@ export function simulate(input, events = [], R = RATES) {
     return p.care1Base * 12 * row[1];
   };
 
+  /** 遺族厚生年金（月額）。dead: 亡くなった人の報酬比例部分、base: 自分の老齢厚生年金の本体、full: 繰下げの増額も含めた額 */
+  const survivorPension = ({ dead, age, kiso, kosei, base, full, early }) => {
+    if (p.izoku === 'none' || (age < 720 && !early)) return { amount: 0, replace: false };
+    const three = dead * R.survivor.base;
+    // 65歳までは、自分の老齢年金とどちらか多いほうを選ぶ
+    if (age <= 780) return three > kiso + kosei ? { amount: three, replace: true } : { amount: 0, replace: false };
+    // 65歳からは自分の厚生年金が優先で、差額だけを受け取る
+    return { amount: Math.max(0, Math.max(three, (dead + base) * R.survivor.half) - full), replace: false };
+  };
+  let ownAccrued = 0, spAccrued = 0; // 60歳以降の加入で増えた分の合計
+
   const evByMonth = {};
   for (const e of events) {
     if (!/^\d{4}-\d{2}/.test(e.date || '')) continue;
@@ -286,14 +310,15 @@ export function simulate(input, events = [], R = RATES) {
   const months = [], years = [];
   let keepBalance = p.savings; // 旅行にまったく使わなかった場合の貯蓄
   let balance = p.savings, lastStd = 0, shahoEnd = null;
-  let fukkin = false, spKokunenNote = false, spStopNote = false;
+  let fukkin = false, spKokunenNote = false, spStopNote = false, izokuNote = false;
 
   for (let y = Y0; y <= Y1; y++) {
     const rows = [];
     for (let i = 0; i < 12; i++) {
       const m = y * 12 + i, ym = ymOf(m);
       const ageM = m - m0;
-      const f = p.phases.find((x) => m <= at(x.untilAge * 12 + x.untilMonth));
+      const alive = m <= deadM, spAlive = p.spOn && m <= spDeadM;
+      const f = alive ? p.phases.find((x) => m <= at(x.untilAge * 12 + x.untilMonth)) : null;
       const type = f ? f.type : 'none';
       const wage = f && type === 'employee' ? phaseMonthly(f) : 0;
       const bonus = f && type === 'employee' && (i === 5 || i === 11) ? Math.round(f.bonus / 2) : 0;
@@ -312,7 +337,7 @@ export function simulate(input, events = [], R = RATES) {
 
       // ---- 年金の土台の更新
       if (m === A65 + 1) { if (wS < 780) koseiBase += pending; else koseiBase = p.kosei65 + pending; pending = 0; }
-      const started = m > at(wS);
+      const started = alive && m > at(wS);
       if (m > A65 && pending > 0 && ((i === 9) || (prevInsured && !insured))) { koseiBase += pending; pending = 0; }
 
       // ---- 在職老齢年金
@@ -331,19 +356,25 @@ export function simulate(input, events = [], R = RATES) {
         if (started && benefit > 0) stop = Math.min(kb, stop + ps * b.rate * 0.4);
       }
 
-      const kiso = m > at(kS) ? p.kiso65 * kisoFactor * upP : 0;
-      const kosei = started ? kb - stop + deferAdd * upP : 0;
-      const kakyu = p.kakyu > 0 && started && m > A65 && kb - stop > 0 && m <= (p.spOn ? S65 : at(p.kakyuUntilAge * 12)) ? p.kakyu * upP : 0;
+      let kiso = alive && m > at(kS) ? p.kiso65 * kisoFactor * upP : 0;
+      let kosei = started ? kb - stop + deferAdd * upP : 0;
+      const kakyu = p.kakyu > 0 && started && m > A65 && kb - stop > 0 && m <= (p.spOn ? Math.min(S65, spDeadM) : at(p.kakyuUntilAge * 12)) ? p.kakyu * upP : 0;
       const stopped = started ? stop : 0;
       if (stopped > 0) fukkin = true;
+      let izoku = 0;
+      if (p.spOn && alive && !spAlive) {
+        const v = survivorPension({ dead: (p.spKosei65 + spAccrued) * upP, age: ageM, kiso, kosei, base: kb, full: kb + (started ? deferAdd * upP : 0) });
+        izoku = v.amount;
+        if (v.replace) { kiso = 0; kosei = 0; }
+      }
 
       // ---- 社会保険料
       const prevTax = tax[i >= 3 ? y - 1 : y - 2] || tax[y - 1];
       const care2 = ageM >= 480 && m < A65;
-      const prevSp = p.spOn ? spTax[i >= 3 ? y - 1 : y - 2] : null;
-      const cut = cutOf(prevSp ? [prevTax, prevSp] : [prevTax]);
+      const prevSp = spAlive ? spTax[i >= 3 ? y - 1 : y - 2] : null;
+      const cut = cutOf([alive ? prevTax : null, prevSp].filter(Boolean));
       let health = 0, care = 0, pensionPrem = 0;
-      if (inShaho) {
+      if (!alive) { /* 負担なし */ } else if (inShaho) {
         const b = hs + bh;
         health = b * (hr + R.health.kodomo) / 2;
         if (care2) care = b * R.health.care2 / 2;
@@ -358,15 +389,15 @@ export function simulate(input, events = [], R = RATES) {
           if (care2) care = s * R.health.care2;
         } else health = kokuhoYear(prevTax, care2, cut) / 12;
       }
-      if (m >= A65) care = care1Year(prevTax, prevSp) / 12;
+      if (alive && m >= A65) care = care1Year(prevTax, prevSp) / 12;
       if (insured) pensionPrem = (ps + bp) * R.pension.premium / 2;
-      else if (m < A60) pensionPrem = R.pension.kokunen;
+      else if (alive && m < A60) pensionPrem = R.pension.kokunen;
       const empPrem = empIns ? (wage + bonus) * R.employment.rate : 0;
-      const resident = (tax[i >= 5 ? y - 1 : y - 2] || tax[y - 1]).resident / 12;
+      const resident = alive ? (tax[i >= 5 ? y - 1 : y - 2] || tax[y - 1]).resident / 12 : 0;
 
       // ---- 配偶者の収入と負担
-      const sp = { spPhase: '', spWeekDays: 0, spKiso: 0, spKosei: 0, spStopped: 0, spWork: 0, spSalary: 0, spHealth: 0, spCare: 0, spKokunen: 0, spPensionPrem: 0, spEmpPrem: 0, spIncomeTax: 0, spResident: 0 };
-      if (p.spOn) {
+      const sp = { spPhase: '', spWeekDays: 0, spIzoku: 0, spKiso: 0, spKosei: 0, spStopped: 0, spWork: 0, spSalary: 0, spHealth: 0, spCare: 0, spKokunen: 0, spPensionPrem: 0, spEmpPrem: 0, spIncomeTax: 0, spResident: 0 };
+      if (spAlive) {
         const a = m - sb.m0, g = spPhaseAt(m), pay = g ? phaseMonthly(g) : 0;
         const emp = !!g && g.type === 'employee', gw = emp ? pay : 0, gb = emp && (i === 5 || i === 11) ? Math.round(g.bonus / 2) : 0;
         const full = emp && gw > 0 && phaseShaho(g), ownIns = full && m < S75, ownPen = full && m < S70;
@@ -386,21 +417,27 @@ export function simulate(input, events = [], R = RATES) {
         sp.spKiso = m > sAt(p.spKisoStart) ? p.spKiso65 * spKisoF * upP : 0;
         sp.spKosei = on ? kbs - stopS + spDefer * upP : 0;
         if (on && stopS > 0) { sp.spStopped = stopS; spStopNote = true; }
-        if (ownPen && m >= sAt(720)) spPending += (gps + gbp) * R.pension.accrual / 12;
+        if (!alive) {
+          const v = survivorPension({ dead: (p.kosei65 + ownAccrued) * upP, age: a, kiso: sp.spKiso, kosei: sp.spKosei, base: kbs, full: kbs + (on ? spDefer * upP : 0), early: p.izoku === 'wife' });
+          sp.spIzoku = v.amount;
+          if (v.replace) { sp.spKiso = 0; sp.spKosei = 0; }
+          if (a < 720 && p.izoku === 'auto') izokuNote = true;
+        }
+        if (ownPen && m >= sAt(720)) { const add = (gps + gbp) * R.pension.accrual / 12; spPending += add; spAccrued += add; }
         spPrevIns = ownPen;
 
         // 保険料。勤め先の社会保険 → 本人の扶養 → 国民健康保険・国民年金 の順に判定
         const careAge = a >= 480 && m < S65;
-        const yearly = (sp.spKiso + sp.spKosei) * 12 + (emp ? gw * 12 + g.bonus : sp.spWork * 12);
+        const yearly = (sp.spKiso + sp.spKosei + sp.spIzoku) * 12 + (emp ? gw * 12 + g.bonus : sp.spWork * 12);
         const canDep = yearly < (a >= 720 ? R.spouse.dependentLimit60 : R.spouse.dependentLimit);
-        const onIns = inShaho || (p.healthMode === 'ninkei' && lastStd && m < shahoEnd + 24 && m < M75);
+        const onIns = inShaho || (alive && p.healthMode === 'ninkei' && lastStd && m < shahoEnd + 24 && m < M75);
         if (ownIns) {
           const base = healthStd(gw) + gbh;
           sp.spHealth = base * (hr + R.health.kodomo) / 2;
           if (careAge) sp.spCare = base * R.health.care2 / 2;
         } else if (m >= S75) sp.spHealth = koukiYear(prevSp, cut) / 12;
         else if (!(canDep && (onIns || p.healthMode === 'fuyo'))) sp.spHealth = kokuhoYear(prevSp, careAge, cut) / 12;
-        if (m >= S65) sp.spCare = care1Year(prevSp, prevTax) / 12;
+        if (m >= S65) sp.spCare = care1Year(prevSp, alive ? prevTax : null) / 12;
         if (ownPen) sp.spPensionPrem = (gps + gbp) * R.pension.premium / 2;
         // 60歳未満で扶養に入れないとき（本人が65歳になった、厚生年金を抜けた、収入が多い）は国民年金
         else if (a < 720 && !(canDep && insured && m <= A65)) { sp.spKokunen = R.pension.kokunen; spKokunenNote = true; }
@@ -408,18 +445,19 @@ export function simulate(input, events = [], R = RATES) {
         sp.spResident = spTax[i >= 5 ? y - 1 : y - 2].resident / 12;
       }
 
-      if (insured && m >= A60) pending += (ps + bp) * R.pension.accrual / 12;
+      if (insured && m >= A60) { const add = (ps + bp) * R.pension.accrual / 12; pending += add; ownAccrued += add; }
       prevInsured = insured;
 
       const evs = evByMonth[ym] || [];
       rows.push({
         ...sp, spAgeM: p.spOn ? m - sb.m0 : null,
-        ym, y, month: i + 1, ageM, phase: f ? f.name : '仕事なし', type,
+        ym, y, month: i + 1, ageM, phase: f ? f.name : alive ? '仕事なし' : '死亡後', type, alive, spAlive: p.spOn ? spAlive : null, izoku,
         wage, bonus, business, benefit, kiso, kosei, kakyu, stopped,
         health, care, pensionPrem, empPrem, resident, incomeTax: 0,
         weekly, workDays: f && type !== 'none' ? f.daysPerWeek * 52 / 12 : 0,
-        living: p.living * upL, family: p.family,
-        lump: p.lump > 0 && m === at(p.lumpAge * 12) ? p.lump : 0,
+        living: p.living * upL * (p.spOn && alive !== spAlive ? p.aloneLiving / 100 : 1), family: p.family,
+        bigExpense: i === 5 ? sum(p.expenses.filter((e) => e.year === y), (e) => e.amount) : 0, // 6月に払うものとする
+        lump: alive && p.lump > 0 && m === at(p.lumpAge * 12) ? p.lump : 0,
         travelEvent: sum(evs.filter((e) => e.category !== 'other'), (e) => num(e.budget)),
         otherEvent: sum(evs.filter((e) => e.category === 'other'), (e) => num(e.budget)),
         eventCount: evs.length,
@@ -445,10 +483,10 @@ export function simulate(input, events = [], R = RATES) {
     const taxable = salary + pensionGross + biz;
     for (const r of rows) {
       r.incomeTax = taxable > 0 ? itax * (r.wage + r.bonus + r.business - r.expense + r.kiso + r.kosei + r.kakyu) / taxable : 0;
-      r.gross = r.wage + r.bonus + r.business + r.benefit + r.kiso + r.kosei + r.kakyu;
+      r.gross = r.wage + r.bonus + r.business + r.benefit + r.kiso + r.kosei + r.kakyu + r.izoku;
       const spPen = r.spKiso + r.spKosei;
       r.spIncomeTax = p.spOn && spTax[y].taxable > 0 ? spTax[y].incomeTax * (spPen + r.spWork) / spTax[y].taxable : 0;
-      r.spIncome = spPen + r.spWork;
+      r.spIncome = spPen + r.spIzoku + r.spWork;
       r.spCost = r.spHealth + r.spCare + r.spKokunen + r.spPensionPrem + r.spEmpPrem + r.spIncomeTax + r.spResident;
       r.ownNet = r.gross - r.expense - r.health - r.care - r.pensionPrem - r.empPrem - r.resident - r.incomeTax;
       r.net = r.ownNet + r.spIncome - r.spCost; // 配偶者を入れたときは世帯の手取り
@@ -459,7 +497,8 @@ export function simulate(input, events = [], R = RATES) {
     const surplus = sum(rows, (r) => r.surplus);
     const ageEnd = Math.floor((y * 12 + 11 - m0) / 12);
     const price = Math.pow(1 + p.livingUp / 100, y - Y0); // 物価。取り崩し額と上限も同じだけ増やす
-    const draw = ageEnd <= p.travelDrawUntil ? Math.min(p.travelDraw * price, Math.max(0, balance + Math.min(0, surplus))) : 0;
+    const big = sum(rows, (r) => r.bigExpense), alone = p.spOn && rows[0].alive !== rows[0].spAlive ? p.aloneLiving / 100 : 1;
+    const draw = ageEnd <= p.travelDrawUntil ? Math.min(p.travelDraw * price * alone, Math.max(0, balance + Math.min(0, surplus) - big)) : 0;
     let travel = Math.max(0, surplus) * p.travelPct / 100 + draw;
     if (p.travelCap > 0) travel = Math.min(travel, p.travelCap * price);
     travel = Math.floor(travel / 1000) * 1000;
@@ -471,24 +510,24 @@ export function simulate(input, events = [], R = RATES) {
       r.travel = travel / 12;
       accrued += Math.max(0, balance) * p.savingsRate / 100 / 12;
       r.interest = i === 11 ? Math.floor(accrued * (1 - R.interestTax)) : 0;
-      balance += r.surplus + r.lump - r.travel - r.otherEvent - (i === 11 ? over : 0) + r.interest;
+      balance += r.surplus + r.lump - r.travel - r.otherEvent - r.bigExpense - (i === 11 ? over : 0) + r.interest;
       r.balance = balance;
       keepAccrued += Math.max(0, keepBalance) * p.savingsRate / 100 / 12;
-      keepBalance += r.surplus + r.lump - r.otherEvent + (i === 11 ? Math.floor(keepAccrued * (1 - R.interestTax)) : 0);
+      keepBalance += r.surplus + r.lump - r.otherEvent - r.bigExpense + (i === 11 ? Math.floor(keepAccrued * (1 - R.interestTax)) : 0);
       r.balanceNoTravel = keepBalance;
     });
     const S = (k) => Math.round(sum(rows, (r) => r[k]));
     years.push({
-      y, age: ageEnd, phase: [...new Set(rows.map((r) => r.phase))].join('→'),
+      y, age: ageEnd, alive: rows[0].alive, spAlive: rows[0].spAlive, phase: [...new Set(rows.map((r) => r.phase))].join('→'),
       work: S('wage') + S('bonus') + S('business'), benefit: S('benefit'),
-      kiso: S('kiso'), kosei: S('kosei') + S('kakyu'), stopped: S('stopped'),
+      kiso: S('kiso'), kosei: S('kosei') + S('kakyu'), stopped: S('stopped'), izoku: S('izoku'),
       gross: S('gross'), expense: S('expense'),
       health: S('health'), care: S('care'), pensionPrem: S('pensionPrem'), empPrem: S('empPrem'),
       incomeTax: S('incomeTax'), resident: S('resident'), net: S('net'), ownNet: S('ownNet'),
       spAge: p.spOn ? Math.floor((y * 12 + 11 - sb.m0) / 12) : null,
-      spKiso: S('spKiso'), spKosei: S('spKosei'), spWork: S('spWork'), spIncome: S('spIncome'), spCost: S('spCost'),
+      spKiso: S('spKiso'), spKosei: S('spKosei'), spWork: S('spWork'), spIncome: S('spIncome'), spIzoku: S('spIzoku'), spCost: S('spCost'),
       living: S('living'), family: S('family'), surplus: Math.round(surplus),
-      travel, travelEvent, otherEvent: S('otherEvent'), lump: S('lump'), interest: S('interest'),
+      travel, travelEvent, otherEvent: S('otherEvent'), bigExpense: S('bigExpense'), bigItems: p.expenses.filter((e) => e.year === y && e.amount > 0), lump: S('lump'), interest: S('interest'),
       workDays: S('workDays'), freeDays: 365 - S('workDays'), balance: Math.round(balance), balanceNoTravel: Math.round(keepBalance), realNoTravel: Math.round(keepBalance / price), real: Math.round(balance / price), // real は始めの年の物価に直した額
       weekly: rows[11].weekly,
     });
@@ -497,7 +536,12 @@ export function simulate(input, events = [], R = RATES) {
 
   // ---- 節目
   const ms = [];
-  const push = (m, label, kind) => { if (m >= Y0 * 12 && m <= Y1 * 12 + 11) ms.push({ m, ym: ymOf(m), label, kind }); };
+  const push = (m, label, kind) => {
+    if (kind === 'spouse' ? m > spDeadM : kind !== 'death' && m > deadM) return;
+    if (m >= Y0 * 12 && m <= Y1 * 12 + 11) ms.push({ m, ym: ymOf(m), label, kind });
+  };
+  if (p.deathYear) push(deadM, 'あなたの死亡（想定）', 'death');
+  if (p.spDeathYear) push(spDeadM, '配偶者の死亡（想定）', 'death');
   push(A65, '65歳', 'age'); push(A70, '70歳', 'age'); push(M75, '75歳', 'age');
   p.phases.forEach((f) => push(at(f.untilAge * 12 + f.untilMonth), `${f.name}が終わる`, 'work'));
   if (kS === wS) push(at(kS) + 1, '年金の受給開始', 'pension');
@@ -524,14 +568,25 @@ export function simulate(input, events = [], R = RATES) {
   if (p.spOn && p.spKisoStart < 780) notes.push(`配偶者の繰上げで、配偶者の年金は一生 ${((1 - spKisoF) * 100).toFixed(1)}% 減ります。`);
   if (spStopNote) notes.push('配偶者の賃金と厚生年金の合計が月65万円を超える月があり、配偶者の厚生年金の一部が止まります。');
   if (p.livingUp > 0 && p.pensionUp < p.livingUp) notes.push(`物価が年${p.livingUp}%上がるのに対し、年金の改定は年${p.pensionUp}%の設定です。年金で買えるものは、年々少なくなります。`);
-  if (spKokunenNote) notes.push(`60歳未満の配偶者は、あなたが65歳になる、厚生年金を抜ける、または配偶者の年収が130万円以上になると、国民年金保険料（月${R.pension.kokunen.toLocaleString('ja-JP')}円）を自分で払うことになります。役所での届出が必要です。`);
+  if (izokuNote) notes.push('遺族厚生年金は、配偶者が60歳になってからの分だけを計算しています。残されるのが妻なら、60歳前から受け取れる場合があります。「死亡年の想定」で切り替えられます。');
+  const lost = p.expenses.filter((e) => e.amount > 0 && (e.year < Y0 || e.year > Y1));
+  if (lost.length) notes.push(`大きい出費のうち${lost.length}件は、試算の期間（${Y0}〜${Y1}年）の外なので計算に入っていません。`);
+  if (spKokunenNote) notes.push(`60歳未満の配偶者は、あなたが65歳になる、厚生年金を抜ける、亡くなる、または配偶者の年収が130万円以上になると、国民年金保険料（月${R.pension.kokunen.toLocaleString('ja-JP')}円）を自分で払うことになります。役所での届出が必要です。`);
   if (p.birth <= '1966-04-01' || (p.spOn && p.spBirth <= '1966-04-01')) notes.push('昭和41年4月1日以前に生まれた女性（男性は昭和36年4月1日以前）は、65歳前に「特別支給の老齢厚生年金」を受けられる場合があります。この試算には含めていません。');
   if (p.healthMode === 'fuyo') notes.push('家族の健康保険の扶養に入れるのは、60歳以上なら原則、年金も含めた年収が180万円未満のときです。');
   const minus = years.find((v) => v.balance < 0);
-  if (minus) notes.push(`${minus.y}年（${minus.age}歳）に貯蓄がマイナスになります。生活費、働き方、旅行の取り崩し額を見直してみてください。`);
+  if (minus) notes.push(`${minus.y}年（${whoText(minus)}）に貯蓄がマイナスになります。生活費、働き方、旅行の取り崩し額を見直してみてください。`);
 
   return { params: p, months, years, milestones: ms, notes, kisoFactor, koseiFactor: wS < 780 ? koseiEarly : 1 + R.pension.lateRate * (wS - 780) };
 }
+
+/** その年の2人の年齢を文にする */
+export function whoText(v) {
+  const own = v.alive === false ? 'あなたの死亡後' : `${v.age}歳`;
+  return v.spAge === null || v.spAge === undefined ? own : `${own}、${v.spAlive === false ? '配偶者の死亡後' : `配偶者${v.spAge}歳`}`;
+}
+/** グラフの軸に出す短い年齢 */
+export const axisAge = (v) => (v.alive === false ? `配${v.spAge}歳` : `${v.age}歳`);
 
 /** 受給開始年齢ごとの、手取り累計の比較 */
 export function compareStarts(input, ages = [60, 65, 70, 75], untilAge = 95) {
@@ -539,7 +594,7 @@ export function compareStarts(input, ages = [60, 65, 70, 75], untilAge = 95) {
   const ageNow = p.startYear - Number(p.birth.slice(0, 4));
   // すでに過ぎた年齢は比較できないので外す
   return ages.filter((a) => a >= ageNow).map((a) => {
-    const r = simulate({ ...input, endAge: untilAge, kisoStart: a * 12, koseiStart: a * 12 });
+    const r = simulate({ ...input, deathYear: 0, spDeathYear: 0, endAge: untilAge, kisoStart: a * 12, koseiStart: a * 12 });
     let c = 0;
     return { start: a, points: r.years.map((v) => ({ y: v.y, age: v.age, total: (c += v.net) })) };
   });
@@ -549,7 +604,8 @@ export function compareStarts(input, ages = [60, 65, 70, 75], untilAge = 95) {
 export function summarize(r) {
   return {
     v: 1, household: r.params.spOn,
-    years: r.years.map((v) => ({ y: v.y, age: v.age, spAge: v.spAge, phase: v.phase, net: v.net, travel: v.travel, travelEvent: v.travelEvent, workDays: v.workDays })),
-    milestones: r.milestones.map((x) => ({ ym: x.ym, label: x.label, kind: x.kind })),
+    years: r.years.map((v) => ({ y: v.y, age: v.age, spAge: v.spAge, phase: v.alive ? v.phase : '', net: v.net, travel: v.travel, travelEvent: v.travelEvent, workDays: v.workDays })),
+    // 死亡年の想定は、概要だけの共有には出さない
+    milestones: r.milestones.filter((x) => x.kind !== 'death').map((x) => ({ ym: x.ym, label: x.label, kind: x.kind })),
   };
 }

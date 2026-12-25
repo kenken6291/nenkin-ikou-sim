@@ -69,6 +69,32 @@ q=E.simulate({...S,startYear:2027,spPhases:[job({type:'gig',monthly:100000,expen
 for(const y of q.years)near(y.net,y.ownNet+y.spIncome-y.spCost,8);
 // 試算より前に繰下げ受給を始めている
 q=E.simulate({birth:'1955-06-15',spOn:true,spBirth:'1955-06-15',kisoStart:840,koseiStart:840,spKisoStart:840,spKoseiStart:840,spKosei65:50000,phases:[],startYear:2027});near(q.months[0].kosei,142000);near(q.months[0].spKosei,71000);
+// ---- 大きい出費
+q=E.simulate({expenses:[{name:'車',year:2030,amount:2000000},{name:'屋根',year:2030,amount:1000000},{name:'期間外',year:2090,amount:9e6}],travelDraw:0});
+{const z=E.simulate({travelDraw:0});near(z.years.at(-1).balance-q.years.at(-1).balance,3000000,2);near(z.years.at(-1).balanceNoTravel-q.years.at(-1).balanceNoTravel,3000000,2);assert.equal(q.years[3].bigExpense,3000000);assert.equal(q.years[3].travel,z.years[3].travel);assert(q.notes.some(n=>n.includes('1件は、試算の期間')));}
+// ---- 死亡年
+q=E.simulate({deathYear:2035});assert.equal(q.years.at(-1).y,2035,'ひとりならその年まで');assert.deepEqual(q.years,base.years.slice(0,9));
+{const T={...S,phases:[],kosei65:120000,kakyu:0,spBirth:'1964-04-10',spKosei65:20000,startYear:2030,endAge:95};
+ // 65歳以上の配偶者：max(9万, 6万+1万)−2万 = 7万
+ q=E.simulate({...T,deathYear:2040,spDeathYear:2050});assert.equal(q.years.at(-1).y,2050);
+ let x=q.months.find(v=>v.ym==='2041-02');near(x.spIzoku,70000);near(x.spKiso,70000);near(x.spKosei,20000);assert.equal(x.kiso+x.kosei+x.izoku+x.health+x.care+x.resident+x.incomeTax,0);near(x.living,230000*.7);
+ x=q.months.find(v=>v.ym==='2040-12');assert.equal(x.spIzoku,0);assert(x.kosei>0);near(x.living,230000);
+ for(const y of q.years){near(y.net,y.ownNet+y.spIncome-y.spCost,8);assert(Number.isFinite(y.balance));}
+ // 自分の厚生年金が多い：max(9万, 6万+5万)−10万 = 1万
+ near(E.simulate({...T,deathYear:2040,spKosei65:100000}).months.find(v=>v.ym==='2041-02').spIzoku,10000);
+ // 遺族年金は税金の対象外
+ const n=E.simulate({...T,deathYear:2040,izoku:'none'});assert.equal(n.months.find(v=>v.ym==='2041-02').spIzoku,0);assert.equal(n.years.at(-1).spCost,E.simulate({...T,deathYear:2040}).years.at(-1).spCost);
+ // 60歳未満：自動は60歳から、「60歳前も」は翌月から。65歳までは4分の3
+ const Y={...T,spBirth:'1976-04-10',deathYear:2033};q=E.simulate(Y);assert.equal(q.months.find(v=>v.spIzoku>0).ym,'2036-04');near(q.months.find(v=>v.spIzoku>0).spIzoku,90000);assert(q.notes.some(t=>t.includes('60歳になってから')));
+ assert.equal(E.simulate({...Y,izoku:'wife'}).months.find(v=>v.spIzoku>0).ym,'2034-01');
+ // 65歳前に自分の年金を繰り上げている：多いほうだけ
+ q=E.simulate({...Y,spBirth:'1970-04-10',spKisoStart:720,spKoseiStart:720});x=q.months.find(v=>v.ym==='2034-02');near(x.spIzoku,90000);assert.equal(x.spKiso+x.spKosei,0);x=q.months.find(v=>v.ym==='2035-06');near(x.spKiso,70000*.76);near(x.spIzoku,90000-20000*.76);
+ // 配偶者が先：本人の配偶者控除と加給がなくなり、差額の遺族年金
+ q=E.simulate({...T,kakyu:35000,spBirth:'1970-04-10',spDeathYear:2032});assert(q.months.find(v=>v.ym==='2032-12').kakyu>0);assert.equal(q.months.find(v=>v.ym==='2033-01').kakyu,0);assert.equal(q.months.find(v=>v.ym==='2033-01').spIncome,0);assert.equal(q.months.find(v=>v.ym==='2033-01').izoku,0);
+ near(E.simulate({...T,kosei65:30000,spKosei65:100000,spDeathYear:2032}).months.find(v=>v.ym==='2033-01').izoku,45000,1);
+ assert(!JSON.stringify(E.summarize(E.simulate({...T,deathYear:2040}))).includes('死亡'),'概要の共有に出さない');
+ assert.deepEqual(E.compareStarts({...T,deathYear:2040}).map(c=>c.points.length),E.compareStarts(T).map(c=>c.points.length));
+ assert.deepEqual(E.simulate({...T,deathYear:20}).years,E.simulate(T).years,'入力途中の年は無視');}
 // ---- 旅行予算を引く／引かない
 {let k=1e7;for(const y of base.years)k+=y.surplus;near(k,base.years.at(-1).balanceNoTravel,60);near(base.years.at(-1).balanceNoTravel-base.years.at(-1).balance,base.years.reduce((a,y)=>a+y.travel,0),60);}
 q=E.simulate({travelPct:0,travelDraw:0,savingsRate:2});assert.equal(q.years.at(-1).balance,q.years.at(-1).balanceNoTravel);

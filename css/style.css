@@ -61,6 +61,7 @@ main{max-width:1320px;margin:0 auto;padding:1rem}
 .phase{border:1px solid var(--line);border-left:5px solid var(--work);border-radius:8px;padding:.6rem .9rem;margin:0 0 .9rem;min-width:0}.phase legend{font-weight:700;color:var(--work);padding:0 .3rem;font-size:.92rem}
 .phase.sp{border-left-color:#c25681}.phase.sp legend{color:#a83c68}.calc.over{color:var(--bad)}.sub-head{margin:.6rem 0 .2rem}
 .two-nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.7rem;margin:.6rem 0}.two-nums div{border-left:5px solid;padding:.1rem 0 .1rem .8rem}.two-nums small{display:block}.two-nums b{font-size:1.5rem;line-height:1.35}
+.expense{display:grid;grid-template-columns:1fr 1fr;gap:.4rem .7rem;align-items:center;border-bottom:1px solid var(--line);padding:0 0 .5rem;margin-bottom:.7rem}.expense>input{grid-column:1/-1}.expense .danger-text{justify-self:end}
 output{font-weight:700;color:var(--pen);font-size:.92rem}
 .result{min-width:0}
 .track{background:var(--ink);border-radius:14px;padding:1.1rem 1.1rem .7rem;margin-bottom:1rem}

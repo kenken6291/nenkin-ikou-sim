@@ -1,9 +1,9 @@
 /** 公開タブ：公開範囲、家族・友人の切り替え、LINE共有 */
-import { h, clear, field, busy, toast, ask, modal, copy, man } from '../ui.js?v=1.3.2';
-import { state, ensureSaved, openSim } from '../state.js?v=1.3.2';
-import { api } from '../api.js?v=1.3.2';
-import { stagesOf } from './result.js?v=1.3.2';
-import { ageText } from '../engine.js?v=1.3.2';
+import { h, clear, field, busy, toast, ask, modal, copy, man } from '../ui.js?v=1.4.0';
+import { state, ensureSaved, openSim } from '../state.js?v=1.4.0';
+import { api } from '../api.js?v=1.4.0';
+import { stagesOf } from './result.js?v=1.4.0';
+import { ageText } from '../engine.js?v=1.4.0';
 
 const LEVELS = [['private', '非公開', '自分だけが見られます'], ['link', 'リンクを知っている人', '会員登録していない人も見られます'], ['members', '登録会員', 'ログインした会員全員が見られます'], ['selected', '選んだ会員だけ', '下の一覧でオンにした人だけが見られます']];
 export const baseUrl = () => location.origin + location.pathname;
@@ -21,7 +21,7 @@ export function lineDialog(text, note) {
 }
 function shareText(sim) {
   const lines = [`「${sim.title}」`];
-  if (state.sim?.simId === sim.simId && sim.visibility !== 'private') stagesOf(state.result).slice(0, 5).forEach((g) => lines.push(`${ageText(g.from.ageM)}〜 ${state.result.params.spOn ? '世帯の' : ''}手取り 月約${man(g.net)}、旅行 年約${man(g.travel)}`));
+  if (state.sim?.simId === sim.simId && sim.visibility !== 'private') stagesOf(state.result).filter((g) => g.alive && g.spAlive !== false).slice(0, 5).forEach((g) => lines.push(`${ageText(g.from.ageM)}〜 ${state.result.params.spOn ? '世帯の' : ''}手取り 月約${man(g.net)}、旅行 年約${man(g.travel)}`));
   if (sim.visibility !== 'private') lines.push('', shareUrl(sim));
   return lines.join('\n');
 }

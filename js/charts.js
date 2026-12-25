@@ -1,5 +1,5 @@
 /** SVGグラフ（外部ライブラリなし） */
-import { h, man, yen } from './ui.js?v=1.3.2';
+import { h, man, yen } from './ui.js?v=1.4.0';
 
 const NS = 'http://www.w3.org/2000/svg';
 const s = (tag, attrs, text) => {
@@ -92,7 +92,7 @@ function bar(x, y, w, hh, r) {
   return `M${x},${y + hh}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + hh}Z`;
 }
 /** 折れ線。lines:[{name,color,points:[{x,y}]}] */
-export function lines({ lines: ls, height = 260, label, xText, xEvery = 5 }) {
+export function lines({ lines: ls, height = 260, label, xText, xEvery = 5, marks = [], extra }) {
   const chart = responsive((svg, w, H, tip) => {
     const all = ls.flatMap((l) => l.points), xs = [...new Set(all.map((p) => p.x))].sort((a, b) => a - b);
     const lo = Math.min(0, ...all.map((p) => p.y)), hi = Math.max(...all.map((p) => p.y), 0);
@@ -105,6 +105,8 @@ export function lines({ lines: ls, height = 260, label, xText, xEvery = 5 }) {
     while (gap < 100 && X(xs[0] + gap) - X(xs[0]) < 52) gap += xEvery;
     xs.forEach((v) => { if (v % gap === 0) svg.append(s('text', { x: X(v), y: H - 16, 'text-anchor': X(v) > w - 30 ? 'end' : 'middle', class: 'tick strong' }, xText(v))); });
     ls.forEach((l) => svg.append(s('path', { d: l.points.map((p, i) => `${i ? 'L' : 'M'}${X(p.x)},${y(p.y)}`).join(''), fill: 'none', stroke: l.color, 'stroke-width': 2.5, 'stroke-linejoin': 'round' })));
+    // 出費などの印
+    marks.forEach((k) => svg.append(s('circle', { cx: X(k.x), cy: y(k.y), r: 5.5, fill: COLORS.benefit, stroke: '#fff', 'stroke-width': 2 })));
     const cross = s('line', { y1: M.t, y2: H - M.b, class: 'cross', visibility: 'hidden' });
     svg.append(cross);
     const hit = s('rect', { x: M.l, y: 0, width: Math.max(0, w - M.l), height: H, fill: 'transparent' });
@@ -112,7 +114,7 @@ export function lines({ lines: ls, height = 260, label, xText, xEvery = 5 }) {
       const px = e.clientX - svg.getBoundingClientRect().left;
       const v = xs.reduce((a, b) => (Math.abs(X(b) - px) < Math.abs(X(a) - px) ? b : a));
       cross.setAttribute('x1', X(v)); cross.setAttribute('x2', X(v)); cross.setAttribute('visibility', 'visible');
-      tip(X(v), [xText(v), ...ls.map((l) => { const p = l.points.find((q) => q.x === v); return [l.name, p ? man(p.y) : '-', l.color]; })]);
+      tip(X(v), [xText(v), ...ls.map((l) => { const p = l.points.find((q) => q.x === v); return [l.name, p ? man(p.y) : '-', l.color]; }), ...(extra ? extra(v) : [])]);
     };
     hit.addEventListener('pointermove', move); hit.addEventListener('pointerdown', move);
     svg.append(hit);

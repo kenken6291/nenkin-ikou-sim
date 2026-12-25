@@ -84,6 +84,9 @@ export const RATES = {
     kakyuYear: 423700,          // 配偶者の加給年金（特別加算込み・昭和18年4月2日以後生まれ）
   },
 
+  // 遺族厚生年金：亡くなった人の報酬比例部分にかける割合
+  survivor: { base: 0.75, half: 0.5 },
+
   interestTax: 0.20315,         // 預貯金の利息にかかる税（所得税・復興特別所得税・住民税）
 
   residentTax: {
