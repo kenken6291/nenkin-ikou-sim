@@ -2,7 +2,7 @@
  * 計算エンジン（画面にもサーバーにも依存しない純粋な関数だけ）
  * 1月〜12月を月ごとに計算し、所得税は年末に確定させて各月へ割り戻します。
  */
-import { RATES } from './rates.js?v=1.3.0';
+import { RATES } from './rates.js?v=1.3.1';
 
 export const DEFAULT_PARAMS = {
   birth: '1964-06-15',

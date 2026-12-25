@@ -1,7 +1,7 @@
 /** 試算結果の表示（自分の試算と、共有された試算の両方で使う） */
-import { h, clear, man, yen, toast, download } from '../ui.js?v=1.3.0';
-import { bars, lines, COLORS } from '../charts.js?v=1.3.0';
-import { compareStarts, ageText } from '../engine.js?v=1.3.0';
+import { h, clear, man, yen, toast, download } from '../ui.js?v=1.3.1';
+import { bars, lines, COLORS } from '../charts.js?v=1.3.1';
+import { compareStarts, ageText } from '../engine.js?v=1.3.1';
 
 /** 働き方と年金の状態が同じ期間ごとにまとめる */
 export function stagesOf(result) {
@@ -49,7 +49,7 @@ const yearTip = (v, sp) => [[sp ? '世帯の手取り' : '手取り', yen(v.net)
   ['配偶者の年金', yen(v.spKiso + v.spKosei), COLORS.spouse], ['配偶者の仕事', yen(v.spWork), COLORS.spouse], ['配偶者の税・保険料', yen(v.spCost)]].filter((x) => x[1] !== '0円');
 const SERIES = [{ name: '仕事の収入', color: COLORS.work }, { name: '雇用継続給付', color: COLORS.benefit }, { name: '基礎年金', color: COLORS.kiso }, { name: '厚生年金', color: COLORS.kosei }, { name: '配偶者の収入', color: COLORS.spouse }];
 
-export function resultView(root, result, { withCompare = true } = {}) {
+export function resultView(root, result, { withCompare = true, onEvents } = {}) {
   const sp = result.params.spOn, netName = sp ? '世帯の手取り' : '手取り';
   const spText = (a) => (sp ? `、配偶者${a}歳` : '');
   const chart = h('div'), compareBox = h('div');
@@ -76,7 +76,8 @@ export function resultView(root, result, { withCompare = true } = {}) {
     result.notes.length ? h('section', { class: 'notes' }, h('h2', {}, '気をつけたいこと'), h('ul', {}, result.notes.map((x) => h('li', {}, x)))) : null,
     h('section', { class: 'card' }, h('div', { class: 'row between' }, title, picker), chart,
       h('details', {}, h('summary', {}, '表で見る'), table)),
-    h('section', { class: 'card' }, h('h2', {}, '旅行に使えるお金と、入れた予定'),
+    h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h2', {}, '旅行に使えるお金と、入れた予定'), onEvents ? h('button', { type: 'button', class: 'main', onclick: onEvents }, '予定と費用を入れる') : null),
+      onEvents && !result.years.some((v) => v.travelEvent || v.otherEvent) ? h('p', { class: 'hint' }, '旅行の予定と費用を入れると、その年の予算の横に並びます。') : null,
       bars({ grouped: true, height: 230, label: '旅行予算と予定の費用', series: [{ name: '旅行予算', color: COLORS.budget }, { name: '予定の費用', color: COLORS.ink }],
         data: result.years.map((v) => ({ label: `${v.age}歳`, sub: `${v.y}`, title: `${v.y}年（${v.age}歳）`, values: [v.travel, v.travelEvent], tip: [['旅行予算', yen(v.travel), COLORS.budget], ['予定の費用', yen(v.travelEvent), COLORS.ink], ['仕事のない日', `約${v.freeDays}日`]] })) })),
     h('section', { class: 'card' }, h('h2', {}, '貯蓄の残り'), h('p', {}, `${last.y}年末（${last.age}歳）に ${man(last.balance)} の見込みです。${result.params.savingsRate ? `期間中につく利息は、税引き後の合計で ${man(result.years.reduce((t, v) => t + v.interest, 0))} です（年${result.params.savingsRate}%）。` : ''}${result.params.livingUp ? `${result.years[0].y}年の物価に直すと ${man(last.real)} にあたります。` : ''}`),

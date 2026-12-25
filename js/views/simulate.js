@@ -1,18 +1,18 @@
 /** 試算タブ：入力と結果 */
-import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.3.0';
-import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.3.0';
-import { api } from '../api.js?v=1.3.0';
-import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.3.0';
-import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.3.0';
-import { speakButton } from '../speech.js?v=1.3.0';
-import { settings } from '../state.js?v=1.3.0';
-import { RATES } from '../rates.js?v=1.3.0';
+import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.3.1';
+import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.3.1';
+import { api } from '../api.js?v=1.3.1';
+import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.3.1';
+import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.3.1';
+import { speakButton } from '../speech.js?v=1.3.1';
+import { settings } from '../state.js?v=1.3.1';
+import { RATES } from '../rates.js?v=1.3.1';
 
-export function simulateView(root, { onNeedLogin }) {
+export function simulateView(root, { onNeedLogin, onEvents }) {
   const form = h('div', { class: 'form' }), out = h('div', { class: 'result' }), bar = h('div', { class: 'savebar' });
   clear(root, bar, h('button', { type: 'button', class: 'main big to-form', onclick: () => form.scrollIntoView({ behavior: 'smooth' }) }, '条件を入力する'), h('div', { class: 'split' }, form, out));
   let timer, spJust = false;
-  const later = () => { clearTimeout(timer); timer = setTimeout(() => { if (out.isConnected) resultView(out, state.result); drawBar(); }, 180); };
+  const later = () => { clearTimeout(timer); timer = setTimeout(() => { if (out.isConnected) resultView(out, state.result, { onEvents }); drawBar(); }, 180); };
   const set = (patch) => setParams(patch);
 
   function drawBar() {
@@ -178,7 +178,7 @@ export function simulateView(root, { onNeedLogin }) {
         field('介護保険の基準額（月）', number(p.care1Base, (v) => set({ care1Base: v }), { unit: '円' }), '65歳から。全国平均は6,225円'),
         field('その他の所得控除（年）', number(p.otherDeduction, (v) => set({ otherDeduction: v }), { unit: '万円', scale: 10000 }), 'iDeCo、生命保険料控除など'))));
     refs.forEach((f) => f());
-    resultView(out, state.result); drawBar();
+    resultView(out, state.result, { onEvents }); drawBar();
   }
   draw();
   return subscribe(later);
