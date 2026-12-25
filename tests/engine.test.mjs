@@ -33,4 +33,25 @@ let b=1e7;for(const y of r.years)b+=y.surplus+y.lump-y.travel-y.otherEvent-Math.
 // 変な入力でも壊れない
 for(const bad of [{birth:'x',phases:null},{phases:[{}],living:'abc',endAge:999},{startYear:1900,travelPct:-5}]){const q=E.simulate(bad);assert(q.years.every(v=>Number.isFinite(v.net)));}
 console.log(E.compareStarts({}).map(c=>[c.start,c.points.at(-1).total,c.points.find(q=>q.age===80).total]));
+// ---- 配偶者
+const D=E.spouseDeduction;assert.equal(D(3e6,620000,false).income,380000);assert.equal(D(3e6,620000,true).income,480000);assert.equal(D(3e6,900000,true).income,380000);assert.equal(D(3e6,1040000,false).income,310000);assert.equal(D(3e6,1400000,false).income,0);assert.equal(D(11e6,0,false).income,0);
+// オフなら以前と同じ
+const base=E.simulate({}),off=E.simulate({spBirth:'1950-01-01',spKiso65:99999});assert.deepEqual(base.years,off.years);
+const S={spOn:true,spouse:'auto',spBirth:'1969-04-10',spKiso65:70000,spKosei65:20000,kakyu:35308};
+r=E.simulate(S);
+assert.equal(r.months.find(x=>x.spKiso>0).ym,'2034-05');            // 65歳到達の翌月
+near(r.months.find(x=>x.ym==='2035-01').spKiso,70000);
+assert(r.months.find(x=>x.ym==='2034-04').kakyu>0&&r.months.find(x=>x.ym==='2034-05').kakyu===0,'加給は配偶者65歳まで');
+// 60歳(2029-04)前: 本人が65歳(2029-06)より先に60歳→国民年金なし。5歳若い人は負担あり
+assert(r.months.every(x=>x.spKokunen===0));
+let q=E.simulate({...S,spBirth:'1972-04-10'});assert.equal(q.months.find(x=>x.spKokunen>0).ym,'2029-07');assert.equal(q.months.filter(x=>x.spKokunen>0).at(-1).ym,'2032-03');
+// 本人が社会保険の間は扶養で健康保険0、抜けたら国保
+assert.equal(r.months.find(x=>x.ym==='2029-05').spHealth,0);assert(r.months.find(x=>x.ym==='2029-08').spHealth>0);
+for(const y of r.years){near(y.net,y.ownNet+y.spIncome-y.spCost,8,'世帯');assert(Number.isFinite(y.balance));}
+q=E.simulate({...S,spKisoStart:840,spKoseiStart:840});near(q.months.find(x=>x.ym==='2039-05').spKiso,70000*1.42);
+q=E.simulate({...S,spWork:80000,spWorkUntil:62});assert.equal(q.months.filter(x=>x.spWork>0).at(-1).ym,'2031-04');
+q=E.simulate({...S,spBirth:'1955-03-03'});assert(q.months[0].spKiso>0&&q.months.at(-1).spHealth>0);
+assert(!JSON.stringify(E.summarize(r)).includes('1969'));
+console.table(r.years.map(({y,age,spAge,ownNet,spIncome,spCost,net,kosei})=>({y,age,spAge,ownNet,spIncome,spCost,net,kosei})));
+console.log(r.notes,r.milestones.map(x=>x.ym+x.label).join(' / '));
 console.log('ENGINE OK');

@@ -1,9 +1,9 @@
 /** 公開タブ：公開範囲、家族・友人の切り替え、LINE共有 */
-import { h, clear, field, busy, toast, ask, modal, copy, man } from '../ui.js';
-import { state, ensureSaved, openSim } from '../state.js';
-import { api } from '../api.js';
-import { stagesOf } from './result.js';
-import { ageText } from '../engine.js';
+import { h, clear, field, busy, toast, ask, modal, copy, man } from '../ui.js?v=1.1.0';
+import { state, ensureSaved, openSim } from '../state.js?v=1.1.0';
+import { api } from '../api.js?v=1.1.0';
+import { stagesOf } from './result.js?v=1.1.0';
+import { ageText } from '../engine.js?v=1.1.0';
 
 const LEVELS = [['private', '非公開', '自分だけが見られます'], ['link', 'リンクを知っている人', '会員登録していない人も見られます'], ['members', '登録会員', 'ログインした会員全員が見られます'], ['selected', '選んだ会員だけ', '下の一覧でオンにした人だけが見られます']];
 export const baseUrl = () => location.origin + location.pathname;
@@ -21,7 +21,7 @@ export function lineDialog(text, note) {
 }
 function shareText(sim) {
   const lines = [`「${sim.title}」`];
-  if (state.sim?.simId === sim.simId && sim.visibility !== 'private') stagesOf(state.result).slice(0, 5).forEach((g) => lines.push(`${ageText(g.from.ageM)}〜 手取り 月約${man(g.net)}、旅行 年約${man(g.travel)}`));
+  if (state.sim?.simId === sim.simId && sim.visibility !== 'private') stagesOf(state.result).slice(0, 5).forEach((g) => lines.push(`${ageText(g.from.ageM)}〜 ${state.result.params.spOn ? '世帯の' : ''}手取り 月約${man(g.net)}、旅行 年約${man(g.travel)}`));
   if (sim.visibility !== 'private') lines.push('', shareUrl(sim));
   return lines.join('\n');
 }
@@ -47,7 +47,7 @@ export function shareView(root) {
     if (state.sim?.simId === cur.simId) Object.assign(state.sim, cur);
     const setV = (patch) => busy(async () => {
       if (patch.visibility === 'link' && !(await ask('リンクを知っている人に公開しますか', `会員でない人も見られます。${cur.shareDetail === 'full' ? '生年月日や収入など、入力した内容もすべて見えます。' : '見えるのは、年ごとの手取り・旅行予算・予定の概要です。'}`, '公開する'))) { draw(); return; }
-      if (patch.shareDetail === 'full' && !(await ask('入力内容もすべて見せますか', '生年月日、収入、貯蓄、予定のメモと写真も、公開した相手に見えます。', 'すべて見せる'))) { draw(); return; }
+      if (patch.shareDetail === 'full' && !(await ask('入力内容もすべて見せますか', '生年月日、収入、貯蓄（配偶者の分を入れていればそれも）、予定のメモと写真も、公開した相手に見えます。', 'すべて見せる'))) { draw(); return; }
       const r = await api('sim.visibility', { simId: cur.simId, ...patch }); toast('公開範囲を変更しました'); apply(r.sim);
     })();
     clear(box, h('section', { class: 'card' },

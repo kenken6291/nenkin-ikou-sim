@@ -1,17 +1,17 @@
 /** 試算タブ：入力と結果 */
-import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js';
-import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js';
-import { api } from '../api.js';
-import { phaseMonthly, phaseShaho, ageText } from '../engine.js';
-import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js';
-import { speakButton } from '../speech.js';
-import { settings } from '../state.js';
-import { RATES } from '../rates.js';
+import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.1.0';
+import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.1.0';
+import { api } from '../api.js?v=1.1.0';
+import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.1.0';
+import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.1.0';
+import { speakButton } from '../speech.js?v=1.1.0';
+import { settings } from '../state.js?v=1.1.0';
+import { RATES } from '../rates.js?v=1.1.0';
 
 export function simulateView(root, { onNeedLogin }) {
   const form = h('div', { class: 'form' }), out = h('div', { class: 'result' }), bar = h('div', { class: 'savebar' });
   clear(root, bar, h('button', { type: 'button', class: 'main big to-form', onclick: () => form.scrollIntoView({ behavior: 'smooth' }) }, '条件を入力する'), h('div', { class: 'split' }, form, out));
-  let timer;
+  let timer, spJust = false;
   const later = () => { clearTimeout(timer); timer = setTimeout(() => { if (out.isConnected) resultView(out, state.result); drawBar(); }, 180); };
   const set = (patch) => setParams(patch);
 
@@ -86,13 +86,12 @@ export function simulateView(root, { onNeedLogin }) {
     }
     drawPhases();
 
-    const range = (key, label) => {
+    const range = (key, label, other, birth) => {
       const text = h('output', {});
-      const show = (v) => { const n = +v; text.textContent = `${ageText(n)}（${n < 780 ? `${((1 - (state.result?.[key === 'kisoStart' ? 'kisoFactor' : 'koseiFactor'] ?? 1)) * 100).toFixed(1)}%減` : n >= 792 ? `${((n - 780) * 0.7).toFixed(1)}%増` : '増減なし'}）`; };
+      const show = (v) => { const n = +v; text.textContent = `${ageText(n)}（${n < 780 ? `${((1 - startFactor(state.params[birth], n)) * 100).toFixed(1)}%減` : n >= 792 ? `${((n - 780) * 0.7).toFixed(1)}%増` : '増減なし'}）`; };
       const input = h('input', { type: 'range', min: 720, max: 900, step: 1, value: p[key], oninput: (e) => {
         let v = +e.target.value;
         if (v > 780 && v < 792) v = v < 786 ? 780 : 792;
-        const other = key === 'kisoStart' ? 'koseiStart' : 'kisoStart';
         const patch = { [key]: v };
         // 繰上げは2つ同時という決まりに合わせて、もう片方も動かす
         if (v < 780) patch[other] = v; else if (p[other] < 780) patch[other] = 780;
@@ -103,12 +102,32 @@ export function simulateView(root, { onNeedLogin }) {
     };
     const refs = [];
     const sec = (title, open, ...kids) => h('details', { class: 'sec', open }, h('summary', {}, title), h('div', { class: 'sec-body' }, kids));
+    const spouseSec = () => sec('配偶者', p.spOn || spJust, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: p.spOn, onchange: (e) => {
+      const on = e.target.checked;
+      spJust = true;
+      set({ spOn: on, spouse: on ? 'auto' : p.spouse === 'auto' ? 'none' : p.spouse });
+      const y = scrollY; draw(); scrollTo(0, y); form.querySelector('#sp-on')?.focus({ preventScroll: true });
+    }, id: 'sp-on' }), '配偶者の年金と年齢を計算に入れる'),
+    p.spOn ? [
+      h('p', { class: 'hint' }, '手取りは、2人を合わせた世帯の金額になります。年金額は配偶者の「ねんきん定期便」の年額を12で割って入れてください。'),
+      h('div', { class: 'grid2' },
+        field('配偶者の生年月日', h('input', { type: 'date', value: p.spBirth, min: '1930-01-01', max: '1995-12-31', onchange: (e) => { if (e.target.value) { set({ spBirth: e.target.value }); showAge(); } } }), spAge),
+        h('span'),
+        field('配偶者の基礎年金（65歳の月額）', number(p.spKiso65, (v) => set({ spKiso65: v }), { unit: '円' })),
+        field('配偶者の厚生年金（65歳の月額）', number(p.spKosei65, (v) => set({ spKosei65: v }), { unit: '円' }))),
+      range('spKisoStart', '配偶者の基礎年金の受給開始', 'spKoseiStart', 'spBirth'), range('spKoseiStart', '配偶者の厚生年金の受給開始', 'spKisoStart', 'spBirth'),
+      h('div', { class: 'grid2' },
+        field('配偶者の仕事の手取り（月）', number(p.spWork, (v) => set({ spWork: v }), { unit: '万円', scale: 10000 }), '税金と保険料を引いた額。働いていなければ0'),
+        field('何歳まで働くか', number(p.spWorkUntil, (v) => set({ spWorkUntil: v }), { unit: '歳まで', step: 1 })))] : null);
+    const spAge = h('b');
+    const showAge = () => { const s = state.result?.years[0]; spAge.textContent = s && s.spAge !== null ? `${s.y}年末に${s.spAge}歳（あなたは${s.age}歳）` : ''; };
+    showAge();
     clear(form,
       sec('基本', true, h('div', { class: 'grid2' },
         field('生年月日', h('input', { type: 'date', value: p.birth, min: '1940-01-01', max: '1990-12-31', onchange: (e) => e.target.value && set({ birth: e.target.value }) })),
         field('試算を始める年', number(p.startYear, (v) => v >= 2026 && v <= 2070 && set({ startYear: v }), { unit: '年', min: 2026, max: 2070, step: 1 }), '1月から計算します'),
         field('何歳まで見るか', number(p.endAge, (v) => v >= 61 && v <= 100 && set({ endAge: v }), { unit: '歳', min: 61, max: 100, step: 1 })),
-        field('配偶者控除', select(p.spouse, [['none', 'なし'], ['spouse', 'あり（69歳まで）'], ['spouse70', 'あり（70歳以上）']], (v) => set({ spouse: v }))),
+        field('配偶者控除', select(p.spouse, [['none', 'なし'], ...(p.spOn ? [['auto', '自動で判定']] : []), ['spouse', 'あり（69歳まで）'], ['spouse70', 'あり（70歳以上）']], (v) => set({ spouse: v })), p.spOn ? '自動：配偶者の年齢と収入から毎年判定' : ''),
         field('前年の年収（額面）', number(p.prevSalary, (v) => set({ prevSalary: v }), { unit: '万円', scale: 10000 }), '始めの年の住民税に使います'))),
       sec('働き方', true, phases,
         h('div', { class: 'grid2' }, field('60歳になったときの月収', number(p.wage60, (v) => set({ wage60: v }), { unit: '万円', scale: 10000 }), '高年齢雇用継続給付の計算に使います')),
@@ -117,11 +136,12 @@ export function simulateView(root, { onNeedLogin }) {
         h('div', { class: 'grid2' },
           field('基礎年金（65歳の月額）', number(p.kiso65, (v) => set({ kiso65: v }), { unit: '円' }), `満額は${RATES.pension.kisoFull.toLocaleString()}円`),
           field('厚生年金（65歳の月額）', number(p.kosei65, (v) => set({ kosei65: v }), { unit: '円' }), '60歳以降に働いて増える分は自動で足します')),
-        range('kisoStart', '基礎年金の受給開始'), range('koseiStart', '厚生年金の受給開始'),
-        h('div', { class: 'grid2' }, field('加給年金（月額）', number(p.kakyu, (v) => set({ kakyu: v }), { unit: '円' }), '年下の配偶者がいるときなど'), field('加給年金を受ける年齢', number(p.kakyuUntilAge, (v) => set({ kakyuUntilAge: v }), { unit: '歳まで' })))),
+        range('kisoStart', '基礎年金の受給開始', 'koseiStart', 'birth'), range('koseiStart', '厚生年金の受給開始', 'kisoStart', 'birth'),
+        h('div', { class: 'grid2' }, field('加給年金（月額）', number(p.kakyu, (v) => set({ kakyu: v }), { unit: '円' }), `年下の配偶者がいて、厚生年金に20年以上入った人が対象。満額は月${Math.floor(RATES.spouse.kakyuYear / 12).toLocaleString()}円`), p.spOn ? h('p', { class: 'hint' }, '加給年金は、配偶者が65歳になる月で自動的に終わります。') : field('加給年金を受ける年齢', number(p.kakyuUntilAge, (v) => set({ kakyuUntilAge: v }), { unit: '歳まで' })))),
+      spouseSec(),
       sec('暮らしと旅行', true, h('div', { class: 'grid2' },
         field('毎月の生活費', number(p.living, (v) => set({ living: v }), { unit: '万円', scale: 10000 })),
-        field('家族の手取り（月）', number(p.family, (v) => set({ family: v }), { unit: '万円', scale: 10000 })),
+        field('家族の手取り（月）', number(p.family, (v) => set({ family: v }), { unit: '万円', scale: 10000 }), p.spOn ? '配偶者の分は「配偶者」の欄に入れてください' : ''),
         field('今の貯蓄', number(p.savings, (v) => set({ savings: v }), { unit: '万円', scale: 10000 })),
         field('退職金など（手取り）', number(p.lump, (v) => set({ lump: v }), { unit: '万円', scale: 10000 })),
         field('退職金を受け取る年齢', number(p.lumpAge, (v) => set({ lumpAge: Math.round(v) }), { unit: '歳', step: 1 })),

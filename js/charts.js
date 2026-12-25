@@ -1,5 +1,5 @@
 /** SVGグラフ（外部ライブラリなし） */
-import { h, man, yen } from './ui.js';
+import { h, man, yen } from './ui.js?v=1.1.0';
 
 const NS = 'http://www.w3.org/2000/svg';
 const s = (tag, attrs, text) => {
@@ -8,7 +8,7 @@ const s = (tag, attrs, text) => {
   if (text !== undefined) el.textContent = text;
   return el;
 };
-export const COLORS = { work: '#1F6FB8', benefit: '#E08A1E', kiso: '#7A5BC0', kosei: '#1E9A6E', ink: '#16324A', budget: '#8FB9DE' };
+export const COLORS = { work: '#1F6FB8', benefit: '#E08A1E', kiso: '#7A5BC0', kosei: '#1E9A6E', spouse: '#E58FB0', ink: '#16324A', budget: '#8FB9DE' };
 
 const legend = (items) => h('ul', { class: 'legend' }, items.map((i) => h('li', {}, h('i', { class: i.line ? 'line' : '', style: `background:${i.color}` }), i.name)));
 /** 目盛りが切りのよい数になる範囲を決める */
