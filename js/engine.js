@@ -1,0 +1,393 @@
+/**
+ * 計算エンジン（画面にもサーバーにも依存しない純粋な関数だけ）
+ * 1月〜12月を月ごとに計算し、所得税は年末に確定させて各月へ割り戻します。
+ */
+import { RATES } from './rates.js';
+
+export const DEFAULT_PARAMS = {
+  birth: '1964-06-15',
+  startYear: new Date().getFullYear() + 1,
+  endAge: 80,
+  spouse: 'none',
+  prevSalary: 6000000,
+  wage60: 400000,
+  useKeizoku: true,
+  phases: [
+    { name: '再雇用', type: 'employee', payMode: 'monthly', monthly: 260000, hourly: 1300, daysPerWeek: 5, hoursPerDay: 7.5, bonus: 300000, untilAge: 65, untilMonth: 0, shaho: 'auto', expenseRate: 0 },
+    { name: '65歳からの働き方', type: 'employee', payMode: 'hourly', monthly: 120000, hourly: 1300, daysPerWeek: 3, hoursPerDay: 6, bonus: 0, untilAge: 70, untilMonth: 0, shaho: 'auto', expenseRate: 0 },
+  ],
+  kiso65: RATES.pension.kisoFull,
+  kosei65: 100000,
+  kisoStart: 780,   // 受給開始（月齢）780 = 65歳0か月
+  koseiStart: 780,
+  kakyu: 0, kakyuUntilAge: 70,
+  healthMode: 'kokuho',
+  living: 230000,
+  family: 0,
+  savings: 10000000,
+  lump: 0, lumpAge: 65,
+  otherDeduction: 0,
+  travelPct: 30, travelDraw: 200000, travelDrawUntil: 75, travelCap: 0,
+  pensionUp: 0, livingUp: 0,
+  healthRate: RATES.health.rate * 100,
+  kokuhoRate: RATES.kokuho.incomeRate * 100, kokuhoHead: RATES.kokuho.perHead,
+  care1Base: RATES.care1.base,
+};
+
+const HEALTH_GRADES = [58, 68, 78, 88, 98, 104, 110, 118, 126, 134, 142, 150, 160, 170, 180, 190, 200, 220, 240, 260,
+  280, 300, 320, 340, 360, 380, 410, 440, 470, 500, 530, 560, 590, 620, 650, 680, 710, 750, 790, 830, 880, 930, 980,
+  1030, 1090, 1150, 1210, 1270, 1330, 1390].map((v) => v * 1000);
+
+const num = (v, d = 0) => (Number.isFinite(Number(v)) && v !== '' && v !== null ? Number(v) : d);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
+
+/** 標準報酬月額（健康保険の等級） */
+export function healthStd(wage) {
+  for (let i = HEALTH_GRADES.length - 1; i > 0; i--) {
+    if (wage >= (HEALTH_GRADES[i] + HEALTH_GRADES[i - 1]) / 2) return HEALTH_GRADES[i];
+  }
+  return HEALTH_GRADES[0];
+}
+export function pensionStd(wage, ym, R = RATES) {
+  const cap = R.pension.stdCaps.find((c) => ym >= c.from).cap;
+  let s = healthStd(wage);
+  // 65万円より上の等級は健保と区切りが違うため、上限で丸める
+  return clamp(s, R.pension.stdMin, cap);
+}
+
+export function salaryDeduction(y, s, R = RATES) {
+  let d;
+  if (s <= 1800000) d = s * 0.4 - 100000;
+  else if (s <= 3600000) d = s * 0.3 + 80000;
+  else if (s <= 6600000) d = s * 0.2 + 440000;
+  else if (s <= 8500000) d = s * 0.1 + 1100000;
+  else d = 1950000;
+  return Math.min(s, Math.max(R.incomeTax.salaryMin(y), d));
+}
+export function pensionDeduction(p, over65) {
+  let d;
+  if (p <= 4100000) d = p * 0.25 + 275000;
+  else if (p <= 7700000) d = p * 0.15 + 685000;
+  else if (p <= 10000000) d = p * 0.05 + 1455000;
+  else d = 1955000;
+  return Math.min(p, Math.max(over65 ? 1100000 : 600000, d));
+}
+/** 1年分の所得 */
+export function incomeOf({ y, salary = 0, pension = 0, business = 0, over65 = false }, R = RATES) {
+  let sal = salary - salaryDeduction(y, salary, R);
+  const pen = pension - pensionDeduction(pension, over65);
+  if (sal > 0 && pen > 0) sal -= Math.max(0, Math.min(sal, 100000) + Math.min(pen, 100000) - 100000);
+  return { salaryIncome: sal, pensionIncome: pen, business, total: sal + pen + business };
+}
+export function incomeTaxOf(y, total, deductions, spouse, R = RATES) {
+  const t = Math.floor(Math.max(0, total - deductions - R.incomeTax.basic(y, total) - R.incomeTax.spouse[spouse]) / 1000) * 1000;
+  const b = R.incomeTax.brackets.find((x) => t <= x[0]);
+  return Math.floor(Math.max(0, t * b[1] - b[2]) * (1 + R.incomeTax.surtax) / 100) * 100;
+}
+export function residentTaxOf(total, deductions, spouse, R = RATES) {
+  const r = R.residentTax;
+  if (total <= (spouse === 'none' ? r.exemptSingle : r.exemptSpouse)) return 0;
+  const t = Math.floor(Math.max(0, total - deductions - r.basic - r.spouse[spouse]) / 1000) * 1000;
+  return Math.floor(Math.max(0, t * r.rate - (t > 0 ? r.adjust : 0)) / 100) * 100 + r.flat;
+}
+/** 高年齢雇用継続給付（月額と支給率） */
+export function keizokuBenefit(wage, wage60, oldRule, R = RATES) {
+  const e = R.employment;
+  const base = Math.min(wage60, e.wage60Cap);
+  if (!(base > 0) || !(wage > 0) || wage >= e.benefitWageCap) return { amount: 0, rate: 0 };
+  const r = wage / base;
+  if (r >= 0.75) return { amount: 0, rate: 0 };
+  let a = oldRule
+    ? (r <= 0.61 ? wage * 0.15 : (-183 * wage + 137.25 * base) / 280)
+    : (r <= 0.64 ? wage * 0.10 : (-64 * wage + 48 * base) / 110);
+  a = Math.min(a, e.benefitWageCap - wage);
+  if (a <= e.benefitMin) return { amount: 0, rate: 0 };
+  return { amount: Math.floor(a), rate: a / wage };
+}
+
+/** 入力の抜けや範囲外を直す */
+export function normalize(input) {
+  const p = { ...DEFAULT_PARAMS, ...(input || {}) };
+  for (const k of Object.keys(DEFAULT_PARAMS)) {
+    if (typeof DEFAULT_PARAMS[k] === 'number') p[k] = num(p[k], DEFAULT_PARAMS[k]);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.birth) || Number.isNaN(Date.parse(p.birth))) p.birth = DEFAULT_PARAMS.birth;
+  if (!['none', 'spouse', 'spouse70'].includes(p.spouse)) p.spouse = 'none';
+  if (!['kokuho', 'ninkei', 'fuyo'].includes(p.healthMode)) p.healthMode = 'kokuho';
+  p.startYear = clamp(Math.round(p.startYear), 2026, 2070);
+  p.endAge = clamp(Math.round(p.endAge), 61, 100);
+  for (const k of ['prevSalary', 'wage60', 'kiso65', 'kosei65', 'kakyu', 'living', 'family', 'lump', 'otherDeduction',
+    'travelDraw', 'travelCap', 'kokuhoHead', 'care1Base']) p[k] = Math.max(0, p[k]);
+  p.travelPct = clamp(p.travelPct, 0, 100);
+  p.pensionUp = clamp(p.pensionUp, -5, 10); p.livingUp = clamp(p.livingUp, -5, 10);
+  p.healthRate = clamp(p.healthRate, 0, 20); p.kokuhoRate = clamp(p.kokuhoRate, 0, 30);
+  p.kisoStart = clamp(Math.round(p.kisoStart), 720, 900);
+  p.koseiStart = clamp(Math.round(p.koseiStart), 720, 900);
+  // 繰上げは基礎・厚生を同時に請求する決まり
+  if (p.kisoStart < 780 || p.koseiStart < 780) p.kisoStart = p.koseiStart = Math.min(p.kisoStart, p.koseiStart);
+  // 繰下げは66歳0か月から
+  for (const k of ['kisoStart', 'koseiStart']) if (p[k] > 780 && p[k] < 792) p[k] = 792;
+  p.phases = (Array.isArray(p.phases) ? p.phases : []).slice(0, 8).map((f) => ({
+    name: String(f.name || '働き方').slice(0, 30),
+    type: ['employee', 'gig', 'none'].includes(f.type) ? f.type : 'employee',
+    payMode: f.payMode === 'hourly' ? 'hourly' : 'monthly',
+    monthly: Math.max(0, num(f.monthly)), hourly: Math.max(0, num(f.hourly)),
+    daysPerWeek: clamp(num(f.daysPerWeek), 0, 7), hoursPerDay: clamp(num(f.hoursPerDay), 0, 24),
+    bonus: Math.max(0, num(f.bonus)),
+    untilAge: clamp(Math.round(num(f.untilAge, 65)), 55, 100), untilMonth: clamp(Math.round(num(f.untilMonth)), 0, 11),
+    shaho: ['auto', 'yes', 'no'].includes(f.shaho) ? f.shaho : 'auto',
+    expenseRate: clamp(num(f.expenseRate), 0, 100),
+  })).sort((a, b) => (a.untilAge * 12 + a.untilMonth) - (b.untilAge * 12 + b.untilMonth));
+  return p;
+}
+
+export const ymOf = (m) => `${Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, '0')}`;
+export const ageText = (months) => `${Math.floor(months / 12)}歳${months % 12 ? `${months % 12}か月` : ''}`;
+export const phaseMonthly = (f) => (f.type === 'none' ? 0 : f.payMode === 'hourly' ? Math.round(f.hourly * f.hoursPerDay * f.daysPerWeek * 52 / 12) : f.monthly);
+export const phaseShaho = (f) => f.type === 'employee' && (f.shaho === 'yes' || (f.shaho === 'auto' && f.daysPerWeek * f.hoursPerDay >= 20));
+
+export function simulate(input, events = [], R = RATES) {
+  const p = normalize(input);
+  const [by, bm, bd] = p.birth.split('-').map(Number);
+  // 法律上の年齢は誕生日の前日に上がる
+  const birthPrev = new Date(Date.UTC(by, bm - 1, bd - 1));
+  const m0 = birthPrev.getUTCFullYear() * 12 + birthPrev.getUTCMonth();
+  const at = (months) => m0 + months;
+  const birthdayMonth = by * 12 + bm - 1;
+  const A60 = at(720), A65 = at(780), A70 = at(840), M75 = birthdayMonth + 900;
+  const Y0 = p.startYear, Y1 = Math.max(Y0, Math.floor(at(p.endAge * 12) / 12));
+  const hr = p.healthRate / 100;
+
+  // ---- 年金の増減率
+  const kS = p.kisoStart, wS = p.koseiStart;
+  const early = p.birth <= R.pension.earlyOldBirthTo ? R.pension.earlyRateOld : R.pension.earlyRate;
+  const kisoFactor = kS < 780 ? 1 - early * (780 - kS) : 1 + R.pension.lateRate * (kS - 780);
+  const koseiEarly = wS < 780 ? 1 - early * (780 - wS) : 1;
+  let koseiBase = p.kosei65 * koseiEarly;   // 在職調整の対象になる本体
+  let deferAdd = 0, ratioSum = 0, ratioN = 0;
+  let pending = 0, prevInsured = false;     // 60歳以降の加入で増える厚生年金
+
+  // ---- 前年の所得（住民税・国保・介護の計算に使う）
+  const tax = {};
+  const past = (y) => {
+    const inc = incomeOf({ y, salary: p.prevSalary }, R);
+    const ded = p.prevSalary * 0.15 + p.otherDeduction;
+    return { total: inc.total, over65: false, pensionIncome: 0, pensionGross: 0, resident: residentTaxOf(inc.total, ded, p.spouse, R) };
+  };
+  tax[Y0 - 1] = past(Y0 - 1); tax[Y0 - 2] = past(Y0 - 2);
+
+  const kokuhoYear = (t, care) => {
+    const base = Math.max(0, t.total - 430000);
+    const judge = t.total - (t.over65 ? Math.min(150000, t.pensionIncome) : 0);
+    const cut = judge <= 430000 ? 0.7 : judge <= 430000 + R.kokuho.cut5 ? 0.5 : judge <= 430000 + R.kokuho.cut2 ? 0.2 : 0;
+    const rate = p.kokuhoRate / 100 + (care ? R.kokuho.care2Rate : 0);
+    const head = p.kokuhoHead + (care ? R.kokuho.care2PerHead : 0);
+    return Math.min(R.kokuho.cap, base * rate + head * (1 - cut));
+  };
+  const koukiYear = (t) => {
+    const base = Math.max(0, t.total - 430000);
+    const judge = t.total - Math.min(150000, t.pensionIncome);
+    const cut = judge <= 430000 ? 0.7 : judge <= 430000 + R.kokuho.cut5 ? 0.5 : judge <= 430000 + R.kokuho.cut2 ? 0.2 : 0;
+    return Math.min(R.kouki.cap, base * R.kouki.incomeRate + R.kouki.perHead * (1 - cut));
+  };
+  const care1Year = (t) => {
+    const key = t.resident > 0 ? t.total : t.pensionGross + Math.max(0, t.total - t.pensionIncome);
+    const row = (t.resident > 0 ? R.care1.taxed : R.care1.exempt).find((x) => key <= x[0]);
+    return p.care1Base * 12 * row[1];
+  };
+
+  const evByMonth = {};
+  for (const e of events) {
+    if (!/^\d{4}-\d{2}/.test(e.date || '')) continue;
+    (evByMonth[e.date.slice(0, 7)] ||= []).push(e);
+  }
+
+  const months = [], years = [];
+  let balance = p.savings, lastStd = 0, shahoEnd = null;
+  let fukkin = false;
+
+  for (let y = Y0; y <= Y1; y++) {
+    const rows = [];
+    for (let i = 0; i < 12; i++) {
+      const m = y * 12 + i, ym = ymOf(m);
+      const ageM = m - m0;
+      const f = p.phases.find((x) => m <= at(x.untilAge * 12 + x.untilMonth));
+      const type = f ? f.type : 'none';
+      const wage = f && type === 'employee' ? phaseMonthly(f) : 0;
+      const bonus = f && type === 'employee' && (i === 5 || i === 11) ? Math.round(f.bonus / 2) : 0;
+      const business = f && type === 'gig' ? phaseMonthly(f) : 0;
+      const weekly = f && type !== 'none' ? f.daysPerWeek * f.hoursPerDay : 0;
+      const fullLike = !!f && phaseShaho(f) && wage > 0;
+      const inShaho = fullLike && m < M75;
+      const insured = fullLike && m < A70;
+      const empIns = type === 'employee' && weekly >= 20 && wage > 0;
+      const upP = Math.pow(1 + p.pensionUp / 100, Math.max(0, i >= 3 ? y - Y0 : y - Y0 - 1));
+      const upL = Math.pow(1 + p.livingUp / 100, y - Y0);
+
+      const hs = inShaho ? healthStd(wage) : 0;
+      const ps = fullLike ? pensionStd(wage, ym, R) : 0;
+      const bh = Math.floor(bonus / 1000) * 1000, bp = Math.min(bh, R.pension.bonusCap);
+
+      // ---- 年金の土台の更新
+      if (m === A65 + 1) { if (wS < 780) koseiBase += pending; else koseiBase = p.kosei65 + pending; pending = 0; }
+      const started = m > at(wS);
+      if (m > A65 && pending > 0 && ((i === 9) || (prevInsured && !insured))) { koseiBase += pending; pending = 0; }
+
+      // ---- 在職老齢年金
+      const annualBonus = f && type === 'employee' ? Math.min(f.bonus, R.pension.bonusCap * 2) : 0;
+      const soho = fullLike ? ps + annualBonus / 12 : 0;
+      const kb = koseiBase * upP;
+      let stop = fullLike ? clamp((kb + soho - R.pension.zaishokuLimit) / 2, 0, kb) : 0;
+      if (wS > 780 && m > A65 && m <= at(wS)) { ratioSum += kb > 0 ? 1 - stop / kb : 1; ratioN++; }
+      if (wS > 780 && m === at(wS) + 1) deferAdd = koseiBase * R.pension.lateRate * (wS - 780) * (ratioN ? ratioSum / ratioN : 1);
+
+      // ---- 高年齢雇用継続給付（65歳になる月まで）
+      let benefit = 0;
+      if (p.useKeizoku && empIns && m >= A60 && m <= A65) {
+        const b = keizokuBenefit(wage, p.wage60, p.birth <= R.employment.oldRuleBirthTo, R);
+        benefit = b.amount;
+        if (started && benefit > 0) stop = Math.min(kb, stop + ps * b.rate * 0.4);
+      }
+
+      const kiso = m > at(kS) ? p.kiso65 * kisoFactor * upP : 0;
+      const kosei = started ? kb - stop + deferAdd * upP : 0;
+      const kakyu = p.kakyu > 0 && started && m > A65 && kb - stop > 0 && m <= at(p.kakyuUntilAge * 12) ? p.kakyu * upP : 0;
+      const stopped = started ? stop : 0;
+      if (stopped > 0) fukkin = true;
+
+      // ---- 社会保険料
+      const prevTax = tax[i >= 3 ? y - 1 : y - 2] || tax[y - 1];
+      const care2 = ageM >= 480 && m < A65;
+      let health = 0, care = 0, pensionPrem = 0;
+      if (inShaho) {
+        const b = hs + bh;
+        health = b * (hr + R.health.kodomo) / 2;
+        if (care2) care = b * R.health.care2 / 2;
+        lastStd = hs; shahoEnd = null;
+      } else {
+        if (shahoEnd === null && lastStd) shahoEnd = m;
+        if (m >= M75) health = koukiYear(prevTax) / 12;
+        else if (p.healthMode === 'fuyo') health = 0;
+        else if (p.healthMode === 'ninkei' && lastStd && m < shahoEnd + 24) {
+          const s = Math.min(lastStd, R.health.ninkeiStdCap);
+          health = s * (hr + R.health.kodomo);
+          if (care2) care = s * R.health.care2;
+        } else health = kokuhoYear(prevTax, care2) / 12;
+      }
+      if (m >= A65) care = care1Year(prevTax) / 12;
+      if (insured) pensionPrem = (ps + bp) * R.pension.premium / 2;
+      else if (m < A60) pensionPrem = R.pension.kokunen;
+      const empPrem = empIns ? (wage + bonus) * R.employment.rate : 0;
+      const resident = (tax[i >= 5 ? y - 1 : y - 2] || tax[y - 1]).resident / 12;
+
+      if (insured && m >= A60) pending += (ps + bp) * R.pension.accrual / 12;
+      prevInsured = insured;
+
+      const evs = evByMonth[ym] || [];
+      rows.push({
+        ym, y, month: i + 1, ageM, phase: f ? f.name : '仕事なし', type,
+        wage, bonus, business, benefit, kiso, kosei, kakyu, stopped,
+        health, care, pensionPrem, empPrem, resident, incomeTax: 0,
+        weekly, workDays: f && type !== 'none' ? f.daysPerWeek * 52 / 12 : 0,
+        living: p.living * upL, family: p.family,
+        lump: p.lump > 0 && m === at(p.lumpAge * 12) ? p.lump : 0,
+        travelEvent: sum(evs.filter((e) => e.category !== 'other'), (e) => num(e.budget)),
+        otherEvent: sum(evs.filter((e) => e.category === 'other'), (e) => num(e.budget)),
+        eventCount: evs.length,
+        expense: f && type === 'gig' ? business * f.expenseRate / 100 : 0,
+      });
+    }
+
+    // ---- 年末に税金を確定
+    const salary = sum(rows, (r) => r.wage + r.bonus);
+    const pensionGross = sum(rows, (r) => r.kiso + r.kosei + r.kakyu);
+    const biz = sum(rows, (r) => r.business - r.expense);
+    const social = sum(rows, (r) => r.health + r.care + r.pensionPrem + r.empPrem);
+    const over65 = y * 12 + 11 >= A65;
+    const inc = incomeOf({ y, salary, pension: pensionGross, business: biz, over65 }, R);
+    const ded = social + p.otherDeduction;
+    const itax = incomeTaxOf(y, inc.total, ded, p.spouse, R);
+    tax[y] = { total: inc.total, over65, pensionIncome: inc.pensionIncome, pensionGross, resident: residentTaxOf(inc.total, ded, p.spouse, R) };
+    const taxable = salary + pensionGross + biz;
+    for (const r of rows) {
+      r.incomeTax = taxable > 0 ? itax * (r.wage + r.bonus + r.business - r.expense + r.kiso + r.kosei + r.kakyu) / taxable : 0;
+      r.gross = r.wage + r.bonus + r.business + r.benefit + r.kiso + r.kosei + r.kakyu;
+      r.net = r.gross - r.expense - r.health - r.care - r.pensionPrem - r.empPrem - r.resident - r.incomeTax;
+      r.surplus = r.net + r.family - r.living;
+    }
+
+    // ---- 旅行予算と貯蓄
+    const surplus = sum(rows, (r) => r.surplus);
+    const ageEnd = Math.floor((y * 12 + 11 - m0) / 12);
+    const draw = ageEnd <= p.travelDrawUntil ? Math.min(p.travelDraw, Math.max(0, balance + Math.min(0, surplus))) : 0;
+    let travel = Math.max(0, surplus) * p.travelPct / 100 + draw;
+    if (p.travelCap > 0) travel = Math.min(travel, p.travelCap);
+    travel = Math.floor(travel / 1000) * 1000;
+    const travelEvent = sum(rows, (r) => r.travelEvent);
+    const over = Math.max(0, travelEvent - travel);
+    rows.forEach((r, i) => {
+      r.travel = travel / 12;
+      balance += r.surplus + r.lump - r.travel - r.otherEvent - (i === 11 ? over : 0);
+      r.balance = balance;
+    });
+    const S = (k) => Math.round(sum(rows, (r) => r[k]));
+    years.push({
+      y, age: ageEnd, phase: [...new Set(rows.map((r) => r.phase))].join('→'),
+      work: S('wage') + S('bonus') + S('business'), benefit: S('benefit'),
+      kiso: S('kiso'), kosei: S('kosei') + S('kakyu'), stopped: S('stopped'),
+      gross: S('gross'), expense: S('expense'),
+      health: S('health'), care: S('care'), pensionPrem: S('pensionPrem'), empPrem: S('empPrem'),
+      incomeTax: S('incomeTax'), resident: S('resident'), net: S('net'),
+      living: S('living'), family: S('family'), surplus: Math.round(surplus),
+      travel, travelEvent, otherEvent: S('otherEvent'), lump: S('lump'),
+      workDays: S('workDays'), freeDays: 365 - S('workDays'), balance: Math.round(balance),
+      weekly: rows[11].weekly,
+    });
+    months.push(...rows);
+  }
+
+  // ---- 節目
+  const ms = [];
+  const push = (m, label, kind) => { if (m >= Y0 * 12 && m <= Y1 * 12 + 11) ms.push({ m, ym: ymOf(m), label, kind }); };
+  push(A65, '65歳', 'age'); push(A70, '70歳', 'age'); push(M75, '75歳', 'age');
+  p.phases.forEach((f) => push(at(f.untilAge * 12 + f.untilMonth), `${f.name}が終わる`, 'work'));
+  if (kS === wS) push(at(kS) + 1, '年金の受給開始', 'pension');
+  else { push(at(kS) + 1, '基礎年金の受給開始', 'pension'); push(at(wS) + 1, '厚生年金の受給開始', 'pension'); }
+  ms.sort((a, b) => a.m - b.m);
+
+  // ---- 気をつけたいこと
+  const notes = [];
+  const y0 = years[0];
+  if (y0 && y0.resident > 0 && p.prevSalary > y0.work * 1.3) notes.push(`${Y0}年は前年の収入にかかる住民税が残ります（年 約${Math.round(y0.resident / 10000)}万円）。収入が下がった最初の年は手取りが特に少なくなります。`);
+  if (fukkin) notes.push('賃金と厚生年金の合計が月65万円を超える月、または65歳前に雇用継続給付と年金が重なる月があり、厚生年金の一部が止まります。止まった分は繰り下げても増えません。');
+  if (kS < 780) notes.push(`繰上げで年金は一生 ${((1 - kisoFactor) * 100).toFixed(1)}% 減ります。あとから取り消せず、障害年金などにも影響します。`);
+  if (p.kakyu > 0 && wS > 780) notes.push('厚生年金を繰り下げている間は、加給年金も受け取れません。');
+  if (p.birth <= '1966-04-01') notes.push('昭和41年4月1日以前に生まれた女性（男性は昭和36年4月1日以前）は、65歳前に「特別支給の老齢厚生年金」を受けられる場合があります。この試算には含めていません。');
+  if (p.healthMode === 'fuyo') notes.push('家族の健康保険の扶養に入れるのは、60歳以上なら原則、年金も含めた年収が180万円未満のときです。');
+  const minus = years.find((v) => v.balance < 0);
+  if (minus) notes.push(`${minus.y}年（${minus.age}歳）に貯蓄がマイナスになります。生活費、働き方、旅行の取り崩し額を見直してみてください。`);
+
+  return { params: p, months, years, milestones: ms, notes, kisoFactor, koseiFactor: wS < 780 ? koseiEarly : 1 + R.pension.lateRate * (wS - 780) };
+}
+
+/** 受給開始年齢ごとの、手取り累計の比較 */
+export function compareStarts(input, ages = [60, 65, 70, 75], untilAge = 95) {
+  const p = normalize(input);
+  const ageNow = p.startYear - Number(p.birth.slice(0, 4));
+  // すでに過ぎた年齢は比較できないので外す
+  return ages.filter((a) => a >= ageNow).map((a) => {
+    const r = simulate({ ...input, endAge: untilAge, kisoStart: a * 12, koseiStart: a * 12 });
+    let c = 0;
+    return { start: a, points: r.years.map((v) => ({ y: v.y, age: v.age, total: (c += v.net) })) };
+  });
+}
+
+/** 共有や一覧で使う要約（入力内容は含めない） */
+export function summarize(r) {
+  return {
+    v: 1,
+    years: r.years.map((v) => ({ y: v.y, age: v.age, phase: v.phase, net: v.net, travel: v.travel, travelEvent: v.travelEvent, workDays: v.workDays })),
+    milestones: r.milestones.map((x) => ({ ym: x.ym, label: x.label, kind: x.kind })),
+  };
+}

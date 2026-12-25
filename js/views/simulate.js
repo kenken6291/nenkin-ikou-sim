@@ -1,0 +1,146 @@
+/** 試算タブ：入力と結果 */
+import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js';
+import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js';
+import { api } from '../api.js';
+import { phaseMonthly, phaseShaho, ageText } from '../engine.js';
+import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js';
+import { speakButton } from '../speech.js';
+import { settings } from '../state.js';
+import { RATES } from '../rates.js';
+
+export function simulateView(root, { onNeedLogin }) {
+  const form = h('div', { class: 'form' }), out = h('div', { class: 'result' }), bar = h('div', { class: 'savebar' });
+  clear(root, bar, h('button', { type: 'button', class: 'main big to-form', onclick: () => form.scrollIntoView({ behavior: 'smooth' }) }, '条件を入力する'), h('div', { class: 'split' }, form, out));
+  let timer;
+  const later = () => { clearTimeout(timer); timer = setTimeout(() => { if (out.isConnected) resultView(out, state.result); drawBar(); }, 180); };
+  const set = (patch) => setParams(patch);
+
+  function drawBar() {
+    const title = h('input', { class: 'title', value: state.title, maxlength: 60, 'aria-label': '試算の題名', oninput: (e) => { state.title = e.target.value; state.dirty = true; mark.textContent = '未保存の変更があります'; } });
+    const mark = h('span', { class: 'mark' }, !state.me ? '保存するには登録が必要です' : state.dirty || !state.sim ? '未保存の変更があります' : '保存済み');
+    if (bar.contains(document.activeElement)) { bar.querySelector('.mark').replaceWith(mark); return; }
+    clear(bar, title, mark, h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'main', onclick: busy(async () => { if (!state.me) { onNeedLogin(); return; } await saveSim(); toast('保存しました'); drawBar(); }) }, state.me ? '保存' : '登録して保存'),
+      state.me ? h('button', { type: 'button', class: 'sub', onclick: busy(listDialog) }, '試算を選ぶ') : null,
+      speakButton(() => narration(state.result), { label: '結果を読み上げる', cloud: () => !!state.me }),
+      state.me ? h('button', { type: 'button', class: 'sub', onclick: busy(async () => {
+        const d = await api('ai.summary', { ...settings(), context: aiContext(state.result, state.events) });
+        modal('AIの要約', [h('p', { class: 'pre' }, d.text), h('div', { class: 'row' }, speakButton(() => d.text))]);
+      }) }, 'AIで要約') : null,
+      h('button', { type: 'button', class: 'sub', onclick: exportDialog }, '書き出す')));
+  }
+
+  async function listDialog() {
+    const d = await api('sim.list');
+    const dlg = modal('保存した試算', [
+      d.sims.length ? h('ul', { class: 'list' }, d.sims.map((s) => h('li', {}, h('div', {}, h('b', {}, s.title), h('small', {}, `更新 ${new Date(s.updatedAt).toLocaleString('ja-JP')}`)),
+        h('button', { type: 'button', class: 'sub', onclick: busy(async () => { if (state.dirty && !(await ask('保存していない変更があります', '開くと、今の変更は消えます。', '開く'))) return; await openSim(s.simId); dlg.close(); draw(); }) }, '開く'),
+        h('button', { type: 'button', class: 'text danger-text', onclick: busy(async () => {
+          if (!(await ask('試算を削除しますか', `「${s.title}」と、その予定・写真・空撮・共有の設定をすべて削除します。元に戻せません。`, '削除する', true))) return;
+          await api('sim.delete', { simId: s.simId }); if (state.sim?.simId === s.simId) { resetSim(); draw(); } dlg.close(); toast('削除しました');
+        }) }, '削除')))) : h('p', {}, 'まだ保存した試算はありません。'),
+      h('button', { type: 'button', class: 'main', onclick: async () => { if (state.dirty && !(await ask('保存していない変更があります', '新しく作ると、今の変更は消えます。', '新しく作る'))) return; resetSim(); dlg.close(); draw(); } }, '新しい試算を作る'),
+      h('button', { type: 'button', class: 'sub', onclick: () => { state.sim = null; state.events = []; state.media = []; state.title = `${state.title}（別案）`.slice(0, 60); setParams({}); dlg.close(); draw(); toast('別案にしました。保存すると新しい試算になります。'); } }, '今の試算をもとに別案を作る')]);
+  }
+  function exportDialog() {
+    const files = h('div');
+    const show = (d) => clear(files, d.files.length ? h('ul', { class: 'list' }, d.files.map((f) => h('li', {}, h('div', {}, h('b', {}, f.name), h('small', {}, new Date(f.createdAt).toLocaleString('ja-JP'))),
+      h('button', { type: 'button', class: 'sub', onclick: busy(async () => { const r = await api('file.get', { fileId: f.fileId }); const a = h('a', { href: `data:${r.mime};base64,${r.data}`, download: r.name }); document.body.append(a); a.click(); a.remove(); }) }, '取り出す'),
+      h('button', { type: 'button', class: 'text danger-text', onclick: busy(async () => { if (await ask('ファイルを削除しますか', f.name, '削除する', true)) show(await api('file.delete', { fileId: f.fileId })); }) }, '削除')))) : h('p', {}, 'Driveに保存したファイルはまだありません。'));
+    modal('書き出す', [h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'main', onclick: () => downloadCsv(state.title, state.result) }, 'CSVをこの端末に保存'),
+      h('button', { type: 'button', class: 'sub', onclick: () => { document.querySelector('dialog[open]')?.close(); setTimeout(() => window.print(), 100); } }, '印刷・PDF'),
+      state.me ? h('button', { type: 'button', class: 'sub', onclick: busy(async () => { const s = state.sim && !state.dirty ? state.sim : await saveSim(); await api('file.export', { simId: s.simId, text: csvOf(state.result) }); show(await api('file.list')); toast('Google Driveに保存しました'); }) }, 'Google Driveに保存') : null), state.me ? [h('h3', {}, 'Driveに保存したファイル'), files] : null]);
+    if (state.me) api('file.list').then(show).catch((e) => clear(files, e.message));
+  }
+
+  function draw() {
+    const p = state.params;
+    const phases = h('div');
+    const setPhase = (i, patch, redraw) => { const list = p.phases.map((f, k) => (k === i ? { ...f, ...patch } : f)); set({ phases: list }); if (redraw) drawPhases(); };
+    function drawPhases() {
+      clear(phases, p.phases.map((f, i) => {
+        const info = h('p', { class: 'calc' });
+        const upd = () => { const g = state.params.phases[i]; if (!g) return; info.textContent = g.type === 'none' ? '' : `月${man(phaseMonthly(g))}、週${Math.round(g.daysPerWeek * g.hoursPerDay * 10) / 10}時間、${phaseShaho(g) ? '社会保険に入る' : '社会保険に入らない'}`; };
+        const sp = (patch, re) => { setPhase(i, patch, re); upd(); };
+        const el = h('fieldset', { class: 'phase' }, h('legend', {}, `${i + 1}番目の働き方`),
+          field('名前', h('input', { value: f.name, maxlength: 30, oninput: (e) => sp({ name: e.target.value }) })),
+          h('div', { class: 'grid2 until' },
+            field('勤務形態', select(f.type, [['employee', '会社で働く'], ['gig', '業務委託・自営'], ['none', '働かない']], (v) => sp({ type: v }, true))),
+            field('いつまで', h('div', { class: 'num' }, h('input', { type: 'number', min: 55, max: 100, value: f.untilAge, 'aria-label': '終わる年齢', oninput: (e) => e.target.value && sp({ untilAge: +e.target.value }) }), h('span', {}, '歳'), h('input', { type: 'number', min: 0, max: 11, value: f.untilMonth, 'aria-label': '終わる月', oninput: (e) => sp({ untilMonth: +e.target.value || 0 }) }), h('span', {}, 'か月')))),
+          f.type !== 'none' ? [
+            h('div', { class: 'grid2' },
+              field('収入の決め方', select(f.payMode, [['monthly', '月額'], ['hourly', '時給']], (v) => sp({ payMode: v }, true))),
+              f.payMode === 'monthly' ? field('月収（額面）', number(f.monthly, (v) => sp({ monthly: v }), { unit: '万円', scale: 10000 })) : field('時給', number(f.hourly, (v) => sp({ hourly: v }), { unit: '円' })),
+              field('週の勤務日数', number(f.daysPerWeek, (v) => sp({ daysPerWeek: v }), { unit: '日', max: 7 })),
+              field('1日の時間', number(f.hoursPerDay, (v) => sp({ hoursPerDay: v }), { unit: '時間', max: 24 })),
+              f.type === 'employee' ? field('賞与（年）', number(f.bonus, (v) => sp({ bonus: v }), { unit: '万円', scale: 10000 }), '6月と12月に半分ずつ') : field('経費の割合', number(f.expenseRate, (v) => sp({ expenseRate: v }), { unit: '%', max: 100 })),
+              f.type === 'employee' ? field('社会保険', select(f.shaho, [['auto', '自動で判定'], ['yes', '入る'], ['no', '入らない']], (v) => sp({ shaho: v })), '自動：週20時間以上なら入る（従業員51人以上の会社を想定）') : null), info] : null,
+          h('button', { type: 'button', class: 'text danger-text', onclick: () => { set({ phases: p.phases.filter((_, k) => k !== i) }); drawPhases(); } }, 'この働き方を消す'));
+        upd();
+        return el;
+      }), p.phases.length < 8 ? h('button', { type: 'button', class: 'sub', onclick: () => {
+        const l = p.phases[p.phases.length - 1];
+        set({ phases: [...p.phases, { ...(l || { type: 'employee', payMode: 'hourly', monthly: 100000, hourly: 1300, daysPerWeek: 2, hoursPerDay: 5, bonus: 0, shaho: 'auto', expenseRate: 0 }), name: '次の働き方', untilAge: Math.min(100, (l ? l.untilAge : 65) + 3), untilMonth: 0 }] }); drawPhases();
+      } }, '働き方を追加') : null);
+    }
+    drawPhases();
+
+    const range = (key, label) => {
+      const text = h('output', {});
+      const show = (v) => { const n = +v; text.textContent = `${ageText(n)}（${n < 780 ? `${((1 - (state.result?.[key === 'kisoStart' ? 'kisoFactor' : 'koseiFactor'] ?? 1)) * 100).toFixed(1)}%減` : n >= 792 ? `${((n - 780) * 0.7).toFixed(1)}%増` : '増減なし'}）`; };
+      const input = h('input', { type: 'range', min: 720, max: 900, step: 1, value: p[key], oninput: (e) => {
+        let v = +e.target.value;
+        if (v > 780 && v < 792) v = v < 786 ? 780 : 792;
+        const other = key === 'kisoStart' ? 'koseiStart' : 'kisoStart';
+        const patch = { [key]: v };
+        // 繰上げは2つ同時という決まりに合わせて、もう片方も動かす
+        if (v < 780) patch[other] = v; else if (p[other] < 780) patch[other] = 780;
+        set(patch); refs.forEach((f) => f());
+      } });
+      refs.push(() => { input.value = p[key]; show(p[key]); });
+      return h('div', { class: 'field' }, h('div', { class: 'row between' }, h('label', { for: `r-${key}` }, label), text), Object.assign(input, { id: `r-${key}` }));
+    };
+    const refs = [];
+    const sec = (title, open, ...kids) => h('details', { class: 'sec', open }, h('summary', {}, title), h('div', { class: 'sec-body' }, kids));
+    clear(form,
+      sec('基本', true, h('div', { class: 'grid2' },
+        field('生年月日', h('input', { type: 'date', value: p.birth, min: '1940-01-01', max: '1990-12-31', onchange: (e) => e.target.value && set({ birth: e.target.value }) })),
+        field('試算を始める年', number(p.startYear, (v) => v >= 2026 && v <= 2070 && set({ startYear: v }), { unit: '年', min: 2026, max: 2070, step: 1 }), '1月から計算します'),
+        field('何歳まで見るか', number(p.endAge, (v) => v >= 61 && v <= 100 && set({ endAge: v }), { unit: '歳', min: 61, max: 100, step: 1 })),
+        field('配偶者控除', select(p.spouse, [['none', 'なし'], ['spouse', 'あり（69歳まで）'], ['spouse70', 'あり（70歳以上）']], (v) => set({ spouse: v }))),
+        field('前年の年収（額面）', number(p.prevSalary, (v) => set({ prevSalary: v }), { unit: '万円', scale: 10000 }), '始めの年の住民税に使います'))),
+      sec('働き方', true, phases,
+        h('div', { class: 'grid2' }, field('60歳になったときの月収', number(p.wage60, (v) => set({ wage60: v }), { unit: '万円', scale: 10000 }), '高年齢雇用継続給付の計算に使います')),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: p.useKeizoku, onchange: (e) => set({ useKeizoku: e.target.checked }) }), '高年齢雇用継続給付を受ける（雇用保険に5年以上加入）')),
+      sec('年金', true, h('p', { class: 'hint' }, '「ねんきん定期便」の65歳からの年額を12で割って入れてください。'),
+        h('div', { class: 'grid2' },
+          field('基礎年金（65歳の月額）', number(p.kiso65, (v) => set({ kiso65: v }), { unit: '円' }), `満額は${RATES.pension.kisoFull.toLocaleString()}円`),
+          field('厚生年金（65歳の月額）', number(p.kosei65, (v) => set({ kosei65: v }), { unit: '円' }), '60歳以降に働いて増える分は自動で足します')),
+        range('kisoStart', '基礎年金の受給開始'), range('koseiStart', '厚生年金の受給開始'),
+        h('div', { class: 'grid2' }, field('加給年金（月額）', number(p.kakyu, (v) => set({ kakyu: v }), { unit: '円' }), '年下の配偶者がいるときなど'), field('加給年金を受ける年齢', number(p.kakyuUntilAge, (v) => set({ kakyuUntilAge: v }), { unit: '歳まで' })))),
+      sec('暮らしと旅行', true, h('div', { class: 'grid2' },
+        field('毎月の生活費', number(p.living, (v) => set({ living: v }), { unit: '万円', scale: 10000 })),
+        field('家族の手取り（月）', number(p.family, (v) => set({ family: v }), { unit: '万円', scale: 10000 })),
+        field('今の貯蓄', number(p.savings, (v) => set({ savings: v }), { unit: '万円', scale: 10000 })),
+        field('退職金など（手取り）', number(p.lump, (v) => set({ lump: v }), { unit: '万円', scale: 10000 })),
+        field('退職金を受け取る年齢', number(p.lumpAge, (v) => set({ lumpAge: Math.round(v) }), { unit: '歳', step: 1 })),
+        field('余ったお金を旅行に回す割合', number(p.travelPct, (v) => set({ travelPct: v }), { unit: '%', max: 100 })),
+        field('旅行のための取り崩し（年）', number(p.travelDraw, (v) => set({ travelDraw: v }), { unit: '万円', scale: 10000 })),
+        field('取り崩す年齢', number(p.travelDrawUntil, (v) => set({ travelDrawUntil: v }), { unit: '歳まで' })),
+        field('旅行予算の上限（年）', number(p.travelCap, (v) => set({ travelCap: v }), { unit: '万円', scale: 10000 }), '0なら上限なし'))),
+      sec('料率の調整', false, h('p', { class: 'hint' }, `${RATES.label}で計算しています。国民健康保険と介護保険は市区町村で大きく変わるため、通知書の値に合わせると正確になります。`), h('div', { class: 'grid2' },
+        field('仕事の社会保険を抜けたあと', select(p.healthMode, [['kokuho', '国民健康保険'], ['ninkei', '任意継続（2年）→国保'], ['fuyo', '家族の扶養']], (v) => set({ healthMode: v }))),
+        field('健康保険料率（労使合計）', number(p.healthRate, (v) => set({ healthRate: v }), { unit: '%' }), '協会けんぽ東京は9.85%'),
+        field('国保の所得割', number(p.kokuhoRate, (v) => set({ kokuhoRate: v }), { unit: '%' }), '目安の値です'),
+        field('国保の均等割（年）', number(p.kokuhoHead, (v) => set({ kokuhoHead: v }), { unit: '円' }), '目安の値です'),
+        field('介護保険の基準額（月）', number(p.care1Base, (v) => set({ care1Base: v }), { unit: '円' }), '65歳から。全国平均は6,225円'),
+        field('その他の所得控除（年）', number(p.otherDeduction, (v) => set({ otherDeduction: v }), { unit: '万円', scale: 10000 }), 'iDeCo、生命保険料控除など'),
+        field('年金の改定（年）', number(p.pensionUp, (v) => set({ pensionUp: v }), { unit: '%', min: -5 })),
+        field('生活費の上昇（年）', number(p.livingUp, (v) => set({ livingUp: v }), { unit: '%', min: -5 })))));
+    refs.forEach((f) => f());
+    resultView(out, state.result); drawBar();
+  }
+  draw();
+  return subscribe(later);
+}
