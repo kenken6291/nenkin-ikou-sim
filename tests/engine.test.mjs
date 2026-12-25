@@ -52,6 +52,13 @@ q=E.simulate({...S,spKisoStart:840,spKoseiStart:840});near(q.months.find(x=>x.ym
 q=E.simulate({...S,spWork:80000,spWorkUntil:62});assert.equal(q.months.filter(x=>x.spWork>0).at(-1).ym,'2031-04');
 q=E.simulate({...S,spBirth:'1955-03-03'});assert(q.months[0].spKiso>0&&q.months.at(-1).spHealth>0);
 assert(!JSON.stringify(E.summarize(r)).includes('1969'));
+// ---- 利息
+q=E.simulate({savings:10000000,savingsRate:1,living:0,family:0,travelPct:0,travelDraw:0,phases:[],kiso65:0,kosei65:0,prevSalary:0,healthMode:'fuyo',care1Base:0,startYear:2027,endAge:65});
+near(q.years[0].interest,10000000*0.01*(1-0.20315),1,'利息');near(q.years[1].interest,q.years[0].balance*0.01*(1-0.20315),1,'複利');
+assert.equal(E.simulate({savingsRate:0}).years.at(-1).balance,base.years.at(-1).balance);
+q=E.simulate({savingsRate:2});{let b=1e7;for(const y of q.years)b+=y.surplus+y.interest-y.travel;near(b,q.years.at(-1).balance,60);}
+assert(E.simulate({savings:0,living:900000,savingsRate:5}).years.every(y=>y.interest===0),'マイナスには利息なし');
+q.years.forEach((y,i)=>assert.equal(y.net,base.years[i].net));
 console.table(r.years.map(({y,age,spAge,ownNet,spIncome,spCost,net,kosei})=>({y,age,spAge,ownNet,spIncome,spCost,net,kosei})));
 console.log(r.notes,r.milestones.map(x=>x.ym+x.label).join(' / '));
 console.log('ENGINE OK');

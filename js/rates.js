@@ -84,6 +84,8 @@ export const RATES = {
     kakyuYear: 423700,          // 配偶者の加給年金（特別加算込み・昭和18年4月2日以後生まれ）
   },
 
+  interestTax: 0.20315,         // 預貯金の利息にかかる税（所得税・復興特別所得税・住民税）
+
   residentTax: {
     rate: 0.10, flat: 5000, basic: 430000, adjust: 2500,
     spouse: { none: 0, spouse: 330000, spouse70: 380000 },

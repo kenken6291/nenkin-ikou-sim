@@ -1,8 +1,8 @@
 /** 会員情報と、管理者用の会員一覧 */
-import { h, clear, field, busy, toast, modal, ask, passwordBox } from '../ui.js?v=1.1.0';
-import { state } from '../state.js?v=1.1.0';
-import { api } from '../api.js?v=1.1.0';
-import { changePasswordDialog } from './auth.js?v=1.1.0';
+import { h, clear, field, busy, toast, modal, ask, passwordBox } from '../ui.js?v=1.2.0';
+import { state } from '../state.js?v=1.2.0';
+import { api } from '../api.js?v=1.2.0';
+import { changePasswordDialog } from './auth.js?v=1.2.0';
 
 export function accountDialog({ onLogout, onChanged }) {
   const nick = h('input', { value: state.me.nickname, maxlength: 20, required: true });

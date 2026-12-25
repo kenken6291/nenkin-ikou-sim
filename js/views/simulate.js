@@ -1,12 +1,12 @@
 /** 試算タブ：入力と結果 */
-import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.1.0';
-import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.1.0';
-import { api } from '../api.js?v=1.1.0';
-import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.1.0';
-import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.1.0';
-import { speakButton } from '../speech.js?v=1.1.0';
-import { settings } from '../state.js?v=1.1.0';
-import { RATES } from '../rates.js?v=1.1.0';
+import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.2.0';
+import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.2.0';
+import { api } from '../api.js?v=1.2.0';
+import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.2.0';
+import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.2.0';
+import { speakButton } from '../speech.js?v=1.2.0';
+import { settings } from '../state.js?v=1.2.0';
+import { RATES } from '../rates.js?v=1.2.0';
 
 export function simulateView(root, { onNeedLogin }) {
   const form = h('div', { class: 'form' }), out = h('div', { class: 'result' }), bar = h('div', { class: 'savebar' });
@@ -143,6 +143,7 @@ export function simulateView(root, { onNeedLogin }) {
         field('毎月の生活費', number(p.living, (v) => set({ living: v }), { unit: '万円', scale: 10000 })),
         field('家族の手取り（月）', number(p.family, (v) => set({ family: v }), { unit: '万円', scale: 10000 }), p.spOn ? '配偶者の分は「配偶者」の欄に入れてください' : ''),
         field('今の貯蓄', number(p.savings, (v) => set({ savings: v }), { unit: '万円', scale: 10000 })),
+        field('貯蓄の利率（年）', number(p.savingsRate, (v) => set({ savingsRate: v }), { unit: '%', max: 20 }), '税引き前の利率。利息から税金20.315%を引いて足します'),
         field('退職金など（手取り）', number(p.lump, (v) => set({ lump: v }), { unit: '万円', scale: 10000 })),
         field('退職金を受け取る年齢', number(p.lumpAge, (v) => set({ lumpAge: Math.round(v) }), { unit: '歳', step: 1 })),
         field('余ったお金を旅行に回す割合', number(p.travelPct, (v) => set({ travelPct: v }), { unit: '%', max: 100 })),
