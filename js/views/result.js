@@ -1,7 +1,7 @@
 /** 試算結果の表示（自分の試算と、共有された試算の両方で使う） */
-import { h, clear, man, yen, toast, download } from '../ui.js?v=1.6.1';
-import { bars, lines, COLORS } from '../charts.js?v=1.6.1';
-import { compareStarts, ageText, whoText, axisAge } from '../engine.js?v=1.6.1';
+import { h, clear, man, yen, toast, download } from '../ui.js?v=1.6.3';
+import { bars, lines, COLORS } from '../charts.js?v=1.6.3';
+import { startFactor, compareStarts, ageText, whoText, axisAge } from '../engine.js?v=1.6.3';
 
 /** 期間カードで使う金額の項目。「今の物価」で見せるときに割り戻す */
 const MONEY = ['wage', 'bonus', 'business', 'benefit', 'kiso', 'kosei', 'kakyu', 'izoku', 'izokuBase', 'stopped', 'expense', 'incomeTax', 'resident', 'health', 'care', 'pensionPrem', 'empPrem', 'net', 'ownNet',
@@ -15,9 +15,11 @@ export function stagesOf(result, real) {
   for (const r of real ? result.months.map(toReal) : result.months) {
     const on = r.kiso + r.kosei > 0;
     const spOn = r.spKiso + r.spKosei > 0;
-    const key = `${r.phase}|${on}|${spOn}|${r.spPhase}|${r.alive}|${r.spAlive}|${r.izoku + r.spIzoku > 0}`;
+    // 基礎と厚生で受給開始が違うときも分ける（受け取っていない月を平均に混ぜない）
+    const kinds = [r.kiso > 0, r.kosei + r.stopped > 0, r.spKiso > 0, r.spKosei + r.spStopped > 0];
+    const key = `${r.phase}|${on}|${spOn}|${kinds}|${r.spPhase}|${r.alive}|${r.spAlive}|${r.izoku + r.spIzoku > 0}`;
     let g = list[list.length - 1];
-    if (!g || g.key !== key) list.push(g = { key, phase: r.phase, type: r.type, pension: on, spPension: spOn, alive: r.alive, spAlive: r.spAlive, survivor: r.izoku + r.spIzoku > 0, rows: [] });
+    if (!g || g.key !== key) list.push(g = { key, kinds, phase: r.phase, type: r.type, pension: on, spPension: spOn, alive: r.alive, spAlive: r.spAlive, survivor: r.izoku + r.spIzoku > 0, rows: [] });
     g.rows.push(r);
   }
   return list.filter((g) => g.rows.length >= 3).map((g) => {
@@ -63,9 +65,30 @@ export function breakdownOf(g, params) {
     interest: Math.round(avg('interestM')), izokuBase: Math.round(avg('izokuBase')), inherit: avg('inherit') * g.rows.length,
     home: pick([['家族の手取り', avg('family')], [params.spOn ? (g.alive && g.spAlive ? '生活費（二人）' : '生活費（一人）') : '生活費', -avg('living')]]), travel: { parts, total: travel } };
 }
+const kindName = (k, w) => (k && w ? '基礎＋厚生' : k ? '基礎だけ' : w ? '厚生だけ' : 'まだ');
+function pensionKinds(g, params) {
+  const [k, w, sk, sw] = g.kinds, rows = [];
+  if (g.alive && (k || w)) rows.push(['受け取る年金', kindName(k, w)]);
+  if (params.spOn && g.spAlive && (sk || sw)) rows.push(['配偶者の年金', kindName(sk, sw)]);
+  return rows.length ? h('dl', { class: 'kinds' }, rows.map(([t, v]) => [h('dt', {}, t), h('dd', {}, v)])) : null;
+}
+/** 年金額のもと。65歳の額と受給開始の年齢を書いて、設定の違いに気づけるようにする */
+function pensionNote(g, p, sp) {
+  const [k, w] = sp ? g.kinds.slice(2) : g.kinds, birth = sp ? p.spBirth : p.birth;
+  const one = (name, base, start) => { const d = (startFactor(birth, start) - 1) * 100; return `${name}は65歳の額 ${yen(base)}を${ageText(start)}から（${Math.abs(d) < 0.05 ? '増減なし' : `${Math.abs(d).toFixed(1)}%${d < 0 ? '減' : '増'}`}）`; };
+  const list = [k && one('基礎年金', sp ? p.spKiso65 : p.kiso65, sp ? p.spKisoStart : p.kisoStart), w && one('厚生年金', sp ? p.spKosei65 : p.kosei65, sp ? p.spKoseiStart : p.koseiStart)].filter(Boolean);
+  return list.length ? h('p', { class: 'bd-note' }, `${list.join('、')}。`) : null;
+}
 const signed = (v) => (v < 0 ? `−${yen(-v)}` : yen(v));
 const openStages = new Set(); // 入力を変えて描き直しても、開いた内訳を閉じない
-function breakdown(g, params, onToggle) {
+/** 期間の始めと終わりの月額。年金と生活費が毎年上がっていくことを見せる */
+function growth(g, params, real) {
+  if (real || g.from.y === g.to.y) return null;
+  const row = (t, up, f) => { const a = Math.round(f(g.from)), b = Math.round(f(g.to)); return up && a > 0 && b > 0 ? h('div', { class: 'grow' }, h('dt', {}, `${t}（年${up > 0 ? '＋' : '−'}${Math.abs(up)}%）`), h('dd', {}, `${yen(a)} → ${yen(b)}`)) : null; };
+  const rows = [row(params.spOn ? 'あなたの年金' : '年金', params.pensionUp, (x) => x.kiso + x.kosei + x.izoku), params.spOn ? row('配偶者の年金', params.pensionUp, (x) => x.spKiso + x.spKosei + x.spIzoku) : null, row('生活費', params.livingUp, (x) => x.living)].filter(Boolean);
+  return rows.length ? [h('h4', {}, `月額の上がり方（${g.from.y}年 → ${g.to.y}年）`), h('dl', {}, rows)] : null;
+}
+function breakdown(g, params, onToggle, real) {
   const b = breakdownOf(g, params), netName = params.spOn ? '世帯の手取り' : '手取り';
   const line = ([t, v], cls) => h('div', { class: cls }, h('dt', {}, t), h('dd', {}, signed(v)));
   const left = b.net + b.home.reduce((t, x) => t + x[1], 0);
@@ -73,7 +96,8 @@ function breakdown(g, params, onToggle) {
     h('summary', {}, '内訳'),
     h('p', { class: 'bd-unit' }, '月平均'),
     b.people.map((x) => [params.spOn ? h('h4', { class: x.who === '配偶者' ? 'sp' : '' }, x.who) : null,
-      h('dl', {}, x.income.map((r) => line(r)), x.cost.map(([t, v]) => line([t, -v], 'minus')), params.spOn ? line([`${x.who}の手取り`, x.net], 'sum') : null)]),
+      h('dl', {}, x.income.map((r) => line(r)), x.cost.map(([t, v]) => line([t, -v], 'minus')), params.spOn ? line([`${x.who}の手取り`, x.net], 'sum') : null), pensionNote(g, params, x.who === '配偶者')]),
+    (g.pension || g.spPension) && params.pensionUp !== params.livingUp ? h('p', { class: 'bd-note' }, real ? `年金の改定率（年${params.pensionUp}%）が物価上昇率（年${params.livingUp}%）${params.pensionUp < params.livingUp ? 'より低いため、受け取る円の額は減っていなくても、今の物価に直すと年々小さく見えます' : 'より高いため、今の物価に直しても年々大きく見えます'}。` : `年金は毎年${params.pensionUp}%ずつ改定した、将来の額の平均です。`) : null,
     h('dl', {}, line([netName, b.net], 'sum total'), b.home.map((r) => line(r, r[1] < 0 ? 'minus' : '')), line([left < 0 ? '家計の不足' : '家計の余り', left], 'sum'),
       line(['貯蓄の利子', b.interest]), b.interest ? line([left + b.interest < 0 ? '利子を足した不足' : '利子を足した余り', left + b.interest], 'sum') : null),
     b.interest ? h('p', { class: 'bd-note' }, '利子は税引き後の額で、貯蓄に足されます。旅行に使えるお金の計算には入れていません。') : null,
@@ -82,12 +106,14 @@ function breakdown(g, params, onToggle) {
     b.inherit > 0 ? [h('h4', {}, 'この期間の一度きりの入金'),
       h('dl', {}, g.rows.filter((r) => r.inherit > 0).map((r) => h('div', {}, h('dt', {}, `相続金（${r.y}年）`), h('dd', {}, `＋${yen(r.inherit)}`)))),
       h('p', { class: 'bd-note' }, '受け取った年の貯蓄に足します。毎月の額ではないので、月平均には入れていません。')] : null,
+    growth(g, params, real),
     h('h4', {}, '旅行に使えるお金（年）'),
     h('dl', {}, b.travel.parts.map((r) => line(r, r[1] < 0 ? 'minus' : '')), line(['合計', b.travel.total], 'sum')),
     h('p', { class: 'bd-note' }, '旅行の額は1月〜12月の家計で決まるため、年の途中で切り替わる期間は、前後の期間の余りも含みます。'));
 }
 
-let realOn = true; // 物価上昇率を入れているとき、カードを今の物価に直して見せるか
+let realOn = false; // カードを今の物価に直して見せるか。選んだ方をこの端末で覚える
+try { realOn = localStorage.getItem('ikou-sim-unit') === 'real'; } catch { /* 保存できない環境 */ }
 export function stageCards(result) {
   const y0 = result.years[0].y, canReal = result.params.livingUp !== 0;
   const box = h('div', { class: 'stages' });
@@ -100,7 +126,7 @@ export function stageCards(result) {
     clear(box, cards(result, sync, real)); sync();
     hint.textContent = real ? `下の枠は、${y0}年の物価に直した額です。グラフと表は、その年に実際に受け取る額（将来の額）です。` : `下の枠は、その年に実際に受け取る額（将来の額）です。物価上昇率 年${result.params.livingUp}%と年金の改定率 年${result.params.pensionUp}%の分だけ、先の期間ほど大きく見えます。`;
   };
-  const unit = canReal ? h('select', { 'aria-label': '枠の金額の表し方', value: realOn ? 'real' : 'future', onchange: (e) => { realOn = e.target.value === 'real'; draw(); } }, h('option', { value: 'real' }, '今の物価に直した額'), h('option', { value: 'future' }, '将来の額のまま')) : null;
+  const unit = canReal ? h('select', { 'aria-label': '枠の金額の表し方', value: realOn ? 'real' : 'future', onchange: (e) => { realOn = e.target.value === 'real'; try { localStorage.setItem('ikou-sim-unit', e.target.value); } catch { /* 保存できない環境 */ } draw(); } }, h('option', { value: 'future' }, '将来の額（受け取る額）'), h('option', { value: 'real' }, '今の物価に直した額')) : null;
   draw();
   return [h('div', { class: 'row between stages-tool' }, unit || h('span'), btn), canReal ? hint : null, box];
 }
@@ -118,10 +144,11 @@ const cards = (result, onToggle, real) => stagesOf(result, real).map((g) => h('a
   h('p', { class: 'span' }, g.alive ? `${ageText(Math.max(0, g.from.ageM))}〜${ageText(g.to.ageM)}` : 'あなたの死亡後', g.from.spAgeM !== null ? [h('br'), g.spAlive ? `配偶者 ${ageText(Math.max(0, g.from.spAgeM))}〜${ageText(g.to.spAgeM)}` : '配偶者の死亡後'] : null),
   plusRows(g, result.params),
   g.inherit > 0 ? h('dl', { class: 'once' }, h('dt', {}, '相続金の入金'), h('dd', {}, `＋${man(g.inherit)}`)) : null,
+  pensionKinds(g, result.params),
   h('dl', {}, g.alive ? [h('dt', {}, '働く日'), h('dd', {}, g.type === 'none' ? 'なし' : `週${Math.round(g.days * 10) / 10}日`)] : null,
     g.from.spPhase ? [h('dt', {}, '配偶者の働く日'), h('dd', {}, `週${g.from.spWeekDays}日`)] : null,
     h('dt', {}, '旅行に使えるお金'), h('dd', {}, `年 ${man(g.travel)}`)),
-  breakdown(g, result.params, onToggle)));
+  breakdown(g, result.params, onToggle, real)));
 
 const yearTip = (v, sp) => [[sp ? '世帯の手取り' : '手取り', yen(v.net), COLORS.ink], ['仕事', yen(v.work), COLORS.work], ['雇用継続給付', yen(v.benefit), COLORS.benefit], ['基礎年金', yen(v.kiso), COLORS.kiso], ['厚生年金', yen(v.kosei), COLORS.kosei], ['税金', yen(v.incomeTax + v.resident)], ['社会保険料', yen(v.health + v.care + v.pensionPrem + v.empPrem)],
   ['遺族厚生年金', yen(v.izoku), COLORS.kosei], ['配偶者の年金', yen(v.spKiso + v.spKosei), COLORS.spouse], ['配偶者の遺族厚生年金', yen(v.spIzoku), COLORS.spouse], ['配偶者の仕事', yen(v.spWork), COLORS.spouse], ['配偶者の税・保険料', yen(v.spCost)]].filter((x) => x[1] !== '0円');
