@@ -2,7 +2,7 @@
  * 計算エンジン（画面にもサーバーにも依存しない純粋な関数だけ）
  * 1月〜12月を月ごとに計算し、所得税は年末に確定させて各月へ割り戻します。
  */
-import { RATES } from './rates.js?v=1.5.3';
+import { RATES } from './rates.js?v=1.6.1';
 
 export const DEFAULT_PARAMS = {
   birth: '1964-06-15',
@@ -26,6 +26,7 @@ export const DEFAULT_PARAMS = {
   // 死亡年の想定（0 = 想定しない）。その年の12月まで収入があるものとして計算する
   deathYear: 0, spDeathYear: 0, izoku: 'auto',
   expenses: [],     // 大きい出費 { name, year, amount }
+  inherits: [],     // 相続金（相続税などを引いた額） { name, year, amount }
   family: 0,
   // 配偶者（spOn が true のときだけ計算に入る）
   spOn: false, spBirth: '1967-04-10',
@@ -170,7 +171,7 @@ export function normalize(input) {
   if (!['auto', 'wife', 'none'].includes(p.izoku)) p.izoku = 'auto';
   p.deathYear = Math.round(p.deathYear) >= p.startYear && p.deathYear <= 2100 ? Math.round(p.deathYear) : 0;
   p.spDeathYear = p.spOn && Math.round(p.spDeathYear) >= p.startYear && p.spDeathYear <= 2100 ? Math.round(p.spDeathYear) : 0;
-  p.expenses = (Array.isArray(p.expenses) ? p.expenses : []).slice(0, 50).map((e) => ({ name: String(e.name || '').slice(0, 40), year: Math.round(num(e.year)), amount: Math.max(0, num(e.amount)) }));
+  for (const k of ['expenses', 'inherits']) p[k] = (Array.isArray(p[k]) ? p[k] : []).slice(0, 50).map((e) => ({ name: String(e.name || '').slice(0, 40), year: Math.round(num(e.year)), amount: Math.max(0, num(e.amount)) }));
   p.savingsRate = clamp(p.savingsRate, 0, 20);
   p.travelPct = clamp(p.travelPct, 0, 100);
   p.pensionUp = clamp(p.pensionUp, -5, 10); p.livingUp = clamp(p.livingUp, -5, 10);
@@ -459,6 +460,7 @@ export function simulate(input, events = [], R = RATES) {
         weekly, workDays: f && type !== 'none' ? f.daysPerWeek * 52 / 12 : 0,
         living: (p.spOn && alive !== spAlive ? p.livingAlone : p.living) * upL, family: p.family,
         bigExpense: i === 5 ? sum(p.expenses.filter((e) => e.year === y), (e) => e.amount) : 0, // 6月に払うものとする
+        inherit: i === 5 ? sum(p.inherits.filter((e) => e.year === y), (e) => e.amount) : 0, // 6月に受け取るものとする
         lump: alive && p.lump > 0 && m === at(p.lumpAge * 12) ? p.lump : 0,
         travelEvent: sum(evs.filter((e) => e.category !== 'other'), (e) => num(e.budget)),
         otherEvent: sum(evs.filter((e) => e.category === 'other'), (e) => num(e.budget)),
@@ -499,7 +501,7 @@ export function simulate(input, events = [], R = RATES) {
     const surplus = sum(rows, (r) => r.surplus);
     const ageEnd = Math.floor((y * 12 + 11 - m0) / 12);
     const price = Math.pow(1 + p.livingUp / 100, y - Y0); // 物価。取り崩し額と上限も同じだけ増やす
-    const big = sum(rows, (r) => r.bigExpense), alone = p.spOn && rows[0].alive !== rows[0].spAlive && p.living > 0 ? Math.min(1.5, p.livingAlone / p.living) : 1; // 旅行の取り崩しも生活費と同じ割合にする
+    const big = sum(rows, (r) => r.bigExpense - r.inherit), alone = p.spOn && rows[0].alive !== rows[0].spAlive && p.living > 0 ? Math.min(1.5, p.livingAlone / p.living) : 1; // 旅行の取り崩しも生活費と同じ割合にする
     const draw = ageEnd <= p.travelDrawUntil ? Math.min(p.travelDraw * price * alone, Math.max(0, balance + Math.min(0, surplus) - big)) : 0;
     const fromSurplus = Math.max(0, surplus) * p.travelPct / 100;
     let travel = fromSurplus + draw;
@@ -516,10 +518,10 @@ export function simulate(input, events = [], R = RATES) {
       r.interestM = Math.max(0, balance) * p.savingsRate / 100 / 12 * (1 - R.interestTax); // その月の分の利息（税引き後）
       r.price = price;
       r.interest = i === 11 ? Math.floor(accrued * (1 - R.interestTax)) : 0;
-      balance += r.surplus + r.lump - r.travel - r.otherEvent - r.bigExpense - (i === 11 ? over : 0) + r.interest;
+      balance += r.surplus + r.lump + r.inherit - r.travel - r.otherEvent - r.bigExpense - (i === 11 ? over : 0) + r.interest;
       r.balance = balance;
       keepAccrued += Math.max(0, keepBalance) * p.savingsRate / 100 / 12;
-      keepBalance += r.surplus + r.lump - r.otherEvent - r.bigExpense + (i === 11 ? Math.floor(keepAccrued * (1 - R.interestTax)) : 0);
+      keepBalance += r.surplus + r.lump + r.inherit - r.otherEvent - r.bigExpense + (i === 11 ? Math.floor(keepAccrued * (1 - R.interestTax)) : 0);
       r.balanceNoTravel = keepBalance;
     });
     const S = (k) => Math.round(sum(rows, (r) => r[k]));
@@ -533,7 +535,7 @@ export function simulate(input, events = [], R = RATES) {
       spAge: p.spOn ? Math.floor((y * 12 + 11 - sb.m0) / 12) : null,
       spKiso: S('spKiso'), spKosei: S('spKosei'), spWork: S('spWork'), spIncome: S('spIncome'), spIzoku: S('spIzoku'), spCost: S('spCost'),
       living: S('living'), family: S('family'), surplus: Math.round(surplus),
-      travel, travelEvent, otherEvent: S('otherEvent'), bigExpense: S('bigExpense'), bigItems: p.expenses.filter((e) => e.year === y && e.amount > 0), lump: S('lump'), interest: S('interest'),
+      travel, travelEvent, otherEvent: S('otherEvent'), bigExpense: S('bigExpense'), bigItems: p.expenses.filter((e) => e.year === y && e.amount > 0), inherit: S('inherit'), inheritItems: p.inherits.filter((e) => e.year === y && e.amount > 0), lump: S('lump'), interest: S('interest'),
       workDays: S('workDays'), freeDays: 365 - S('workDays'), balance: Math.round(balance), balanceNoTravel: Math.round(keepBalance), realNoTravel: Math.round(keepBalance / price), real: Math.round(balance / price), // real は始めの年の物価に直した額
       weekly: rows[11].weekly,
     });
@@ -577,6 +579,8 @@ export function simulate(input, events = [], R = RATES) {
   if (izokuNote) notes.push('遺族厚生年金は、配偶者が60歳になってからの分だけを計算しています。残されるのが妻なら、60歳前から受け取れる場合があります。「死亡年の想定」で切り替えられます。');
   const lost = p.expenses.filter((e) => e.amount > 0 && (e.year < Y0 || e.year > Y1));
   if (lost.length) notes.push(`大きい出費のうち${lost.length}件は、試算の期間（${Y0}〜${Y1}年）の外なので計算に入っていません。`);
+  const lostIn = p.inherits.filter((e) => e.amount > 0 && (e.year < Y0 || e.year > Y1));
+  if (lostIn.length) notes.push(`相続金のうち${lostIn.length}件は、試算の期間（${Y0}〜${Y1}年）の外なので計算に入っていません。`);
   if (spKokunenNote) notes.push(`60歳未満の配偶者は、あなたが65歳になる、厚生年金を抜ける、亡くなる、または配偶者の年収が130万円以上になると、国民年金保険料（月${R.pension.kokunen.toLocaleString('ja-JP')}円）を自分で払うことになります。役所での届出が必要です。`);
   if (p.birth <= '1966-04-01' || (p.spOn && p.spBirth <= '1966-04-01')) notes.push('昭和41年4月1日以前に生まれた女性（男性は昭和36年4月1日以前）は、65歳前に「特別支給の老齢厚生年金」を受けられる場合があります。この試算には含めていません。');
   if (p.healthMode === 'fuyo') notes.push('家族の健康保険の扶養に入れるのは、60歳以上なら原則、年金も含めた年収が180万円未満のときです。');

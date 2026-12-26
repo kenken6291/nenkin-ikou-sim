@@ -5,7 +5,7 @@
  */
 window.APP_CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbyq9jhK2V9WAUTQCWgz4JoZNboweySndK71GDl71VU8qonHpO36arI8mifrlzmTgokq_g/exec',
-  APP_VERSION: 'v1.5.3',
+  APP_VERSION: 'v1.6.1',
   APP_NAME: '再雇用〜65歳〜年金受給 移行シミュレーター',
 
   // 最初に選ばれているモードと思考レベル（auto / helium / neon / carbon、low / standard / high）

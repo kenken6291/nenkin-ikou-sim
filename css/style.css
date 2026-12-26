@@ -87,6 +87,7 @@ output{font-weight:700;color:var(--pen);font-size:.92rem}
 .bd .sum{border-top:1px solid var(--line);margin-top:.2rem;padding-top:.25rem}.stage .bd .sum dt,.stage .bd .sum dd{font-weight:700;color:var(--ink)}
 .bd .total{border-top:2px solid var(--ink);margin-top:.7rem}
 
+.stage .once dd{color:var(--pen)}.stage .once{padding-bottom:.4rem}
 /* グラフ */
 .chart-wrap{position:relative}.chart{width:100%}.chart svg{display:block;max-width:100%}
 .grid{stroke:#e2e9ee}.zero{stroke:#8296a6}.cross{stroke:var(--ink);stroke-dasharray:3 3}

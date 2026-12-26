@@ -1,12 +1,12 @@
 /** 試算タブ：入力と結果 */
-import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.5.3';
-import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.5.3';
-import { api } from '../api.js?v=1.5.3';
-import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.5.3';
-import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.5.3';
-import { speakButton } from '../speech.js?v=1.5.3';
-import { settings } from '../state.js?v=1.5.3';
-import { RATES } from '../rates.js?v=1.5.3';
+import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.6.1';
+import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.6.1';
+import { api } from '../api.js?v=1.6.1';
+import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.6.1';
+import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.6.1';
+import { speakButton } from '../speech.js?v=1.6.1';
+import { settings } from '../state.js?v=1.6.1';
+import { RATES } from '../rates.js?v=1.6.1';
 
 export function simulateView(root, { onNeedLogin, onEvents }) {
   const form = h('div', { class: 'form' }), out = h('div', { class: 'result' }), bar = h('div', { class: 'savebar' });
@@ -129,24 +129,24 @@ export function simulateView(root, { onNeedLogin, onEvents }) {
       show(p[key]);
       return field(label, h('div', { class: 'num' }, h('input', { type: 'number', inputmode: 'numeric', min: p.startYear, max: 2100, step: 1, placeholder: '例：2050', value: p[key] || '', 'aria-label': label, oninput: (e) => { const v = +e.target.value || 0; set({ [key]: v }); show(v); } }), h('span', {}, '年')), age);
     };
-    const expenseEditor = () => {
+    const itemEditor = (key, word, example, addText) => {
       const box = h('div'), total = h('p', { class: 'calc' });
-      const list = () => state.params.expenses;
+      const list = () => state.params[key];
       const showTotal = () => { total.textContent = list().length ? `${list().length}件、合計 ${man(list().reduce((t, e) => t + (+e.amount || 0), 0))}` : ''; };
       const drawList = () => {
         clear(box, list().map((e, i) => {
-          const up = (patch) => { set({ expenses: list().map((x, k) => (k === i ? { ...x, ...patch } : x)) }); showTotal(); };
+          const up = (patch) => { set({ [key]: list().map((x, k) => (k === i ? { ...x, ...patch } : x)) }); showTotal(); };
           const age = h('small', {}, ageIn(e.year, state.params.birth));
           return h('div', { class: 'expense' },
-            h('input', { value: e.name, maxlength: 40, placeholder: '内容（例：車の買い替え）', 'aria-label': `出費${i + 1}の内容`, oninput: (x) => up({ name: x.target.value }) }),
-            h('div', { class: 'num' }, h('input', { type: 'number', inputmode: 'numeric', min: 2026, max: 2100, step: 1, value: e.year || '', 'aria-label': `出費${i + 1}の年`, oninput: (x) => { up({ year: +x.target.value || 0 }); age.textContent = ageIn(x.target.value, state.params.birth); } }), h('span', {}, '年')),
-            h('div', { class: 'num' }, h('input', { type: 'number', inputmode: 'decimal', min: 0, step: 'any', value: e.amount ? e.amount / 10000 : '', placeholder: '金額', 'aria-label': `出費${i + 1}の金額`, oninput: (x) => up({ amount: (+x.target.value || 0) * 10000 }) }), h('span', {}, '万円')),
-            age, h('button', { type: 'button', class: 'text danger-text', 'aria-label': `出費${i + 1}を消す`, onclick: () => { set({ expenses: list().filter((_, k) => k !== i) }); drawList(); } }, '消す'));
+            h('input', { value: e.name, maxlength: 40, placeholder: example, 'aria-label': `${word}${i + 1}の内容`, oninput: (x) => up({ name: x.target.value }) }),
+            h('div', { class: 'num' }, h('input', { type: 'number', inputmode: 'numeric', min: 2026, max: 2100, step: 1, value: e.year || '', 'aria-label': `${word}${i + 1}の年`, oninput: (x) => { up({ year: +x.target.value || 0 }); age.textContent = ageIn(x.target.value, state.params.birth); } }), h('span', {}, '年')),
+            h('div', { class: 'num' }, h('input', { type: 'number', inputmode: 'decimal', min: 0, step: 'any', value: e.amount ? e.amount / 10000 : '', placeholder: '金額', 'aria-label': `${word}${i + 1}の金額`, oninput: (x) => up({ amount: (+x.target.value || 0) * 10000 }) }), h('span', {}, '万円')),
+            age, h('button', { type: 'button', class: 'text danger-text', 'aria-label': `${word}${i + 1}を消す`, onclick: () => { set({ [key]: list().filter((_, k) => k !== i) }); drawList(); } }, '消す'));
         }), total, list().length < 50 ? h('button', { type: 'button', class: 'sub', onclick: () => {
           const l = list()[list().length - 1];
-          set({ expenses: [...list(), { name: '', year: l ? Math.min(2100, l.year + 1) : state.params.startYear, amount: 0 }] }); drawList();
+          set({ [key]: [...list(), { name: '', year: l ? Math.min(2100, l.year + 1) : state.params.startYear, amount: 0 }] }); drawList();
           box.querySelectorAll('.expense')[list().length - 1]?.querySelector('input').focus();
-        } }, '出費を追加') : null);
+        } }, addText) : null);
         showTotal();
       };
       drawList();
@@ -194,7 +194,8 @@ export function simulateView(root, { onNeedLogin, onEvents }) {
         p.spOn ? [h('div', { class: 'grid2' },
           field('遺族厚生年金', select(p.izoku, [['auto', '60歳から'], ['wife', '60歳前も'], ['none', 'なし']], (v) => set({ izoku: v })), '受け取り始める時期。残されるのが妻なら「60歳前も」。厚生年金の加入などが25年以上あることが条件です')),
           h('p', { class: 'hint' }, '2人とも入れると、あとに残る人の死亡年まで計算します。ひとりになったあとの生活費は「暮らしと旅行」で入れます。葬儀などの費用は「大きい出費」に入れてください。')] : h('p', { class: 'hint' }, '入れた年まで計算します。')),
-      sec('大きい出費', p.expenses.length > 0, h('p', { class: 'hint' }, '家の修理、車の買い替え、子どもの結婚、葬儀などを、年と金額で入れます。貯蓄から引き、旅行予算は減らしません。金額は、そのときに払う額を入れてください。'), expenseEditor()),
+      sec('相続金（入金）', p.inherits.length > 0, h('p', { class: 'hint' }, '親などから受け取る（見込みの）相続金を、年と金額で入れます。相続税や手続きの費用を引いた、手元に残る額を入れてください。入金として、受け取った年の貯蓄に足します。手取りや税金・保険料の計算には入れません。'), itemEditor('inherits', '相続金', '内容（例：父からの相続）', '相続金を追加')),
+      sec('大きい出費', p.expenses.length > 0, h('p', { class: 'hint' }, '家の修理、車の買い替え、子どもの結婚、葬儀などを、年と金額で入れます。貯蓄から引き、旅行予算は減らしません。金額は、そのときに払う額を入れてください。'), itemEditor('expenses', '出費', '内容（例：車の買い替え）', '出費を追加')),
       sec('暮らしと旅行', true, h('div', { class: 'grid2' },
         field(p.spOn ? '毎月の生活費（二人暮らし）' : '毎月の生活費', number(p.living, (v) => set({ living: v }), { unit: '万円', scale: 10000 }), '始めの年の物価で'),
         p.spOn ? field('毎月の生活費（一人暮らし）', number(p.livingAlone, (v) => set({ livingAlone: v }), { unit: '万円', scale: 10000 }), '「死亡年の想定」で、ひとりになった年から使います。始めの年の物価で。旅行の取り崩しも同じ割合で変わります') : null,

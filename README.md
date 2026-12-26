@@ -76,12 +76,12 @@ nenkin-ikou-sim/
 ```bash
 git init -b main
 git add .
-git commit -m "移行シミュレーター v1.5.3"
+git commit -m "移行シミュレーター v1.6.1"
 git remote add origin https://github.com/kenken6291/nenkin-ikou-sim.git
 git push -u origin main
 ```
 
-画面を更新するときは、`js/config.js` の `APP_VERSION` と、ファイル内の `?v=1.5.3` を、全ファイル一括置換で同じ番号に上げる（更新直後に新旧のファイルが混ざるのを防ぐため）。
+画面を更新するときは、`js/config.js` の `APP_VERSION` と、ファイル内の `?v=1.6.1` を、全ファイル一括置換で同じ番号に上げる（更新直後に新旧のファイルが混ざるのを防ぐため）。
 
 ## 4. 管理者になる手順
 

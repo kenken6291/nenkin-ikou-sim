@@ -1,5 +1,5 @@
 /** SVGグラフ（外部ライブラリなし） */
-import { h, man, yen } from './ui.js?v=1.5.3';
+import { h, man, yen } from './ui.js?v=1.6.1';
 
 const NS = 'http://www.w3.org/2000/svg';
 const s = (tag, attrs, text) => {
@@ -106,7 +106,7 @@ export function lines({ lines: ls, height = 260, label, xText, xEvery = 5, marks
     xs.forEach((v) => { if (v % gap === 0) svg.append(s('text', { x: X(v), y: H - 16, 'text-anchor': X(v) > w - 30 ? 'end' : 'middle', class: 'tick strong' }, xText(v))); });
     ls.forEach((l) => svg.append(s('path', { d: l.points.map((p, i) => `${i ? 'L' : 'M'}${X(p.x)},${y(p.y)}`).join(''), fill: 'none', stroke: l.color, 'stroke-width': 2.5, 'stroke-linejoin': 'round' })));
     // 出費などの印
-    marks.forEach((k) => svg.append(s('circle', { cx: X(k.x), cy: y(k.y), r: 5.5, fill: COLORS.benefit, stroke: '#fff', 'stroke-width': 2 })));
+    marks.forEach((k) => svg.append(s('circle', { cx: X(k.x), cy: y(k.y), r: 5.5, fill: k.color || COLORS.benefit, stroke: '#fff', 'stroke-width': 2 })));
     const cross = s('line', { y1: M.t, y2: H - M.b, class: 'cross', visibility: 'hidden' });
     svg.append(cross);
     const hit = s('rect', { x: M.l, y: 0, width: Math.max(0, w - M.l), height: H, fill: 'transparent' });

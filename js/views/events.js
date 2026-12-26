@@ -1,8 +1,8 @@
 /** 予定・旅行タブ：手入力、写真、音声からの登録 */
-import { h, clear, field, number, select, busy, toast, ask, modal, yen, man, dateText, download } from '../ui.js?v=1.5.3';
-import { state, ensureSaved, refreshSummary } from '../state.js?v=1.5.3';
-import { api } from '../api.js?v=1.5.3';
-import { voicePanel } from '../speech.js?v=1.5.3';
+import { h, clear, field, number, select, busy, toast, ask, modal, yen, man, dateText, download } from '../ui.js?v=1.6.1';
+import { state, ensureSaved, refreshSummary } from '../state.js?v=1.6.1';
+import { api } from '../api.js?v=1.6.1';
+import { voicePanel } from '../speech.js?v=1.6.1';
 
 /** スマホ写真を送りやすい大きさのJPEGにする（位置情報なども消える） */
 export async function shrink(file, max = 1600) {

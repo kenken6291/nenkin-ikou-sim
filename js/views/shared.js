@@ -1,11 +1,11 @@
 /** 共有された試算を見る画面（読み取り専用） */
-import { h, clear, man, yen } from '../ui.js?v=1.5.3';
-import { state, resetSim } from '../state.js?v=1.5.3';
-import { simulate } from '../engine.js?v=1.5.3';
-import { bars, COLORS } from '../charts.js?v=1.5.3';
-import { resultView } from './result.js?v=1.5.3';
-import { eventsView } from './events.js?v=1.5.3';
-import { mediaView } from './media.js?v=1.5.3';
+import { h, clear, man, yen } from '../ui.js?v=1.6.1';
+import { state, resetSim } from '../state.js?v=1.6.1';
+import { simulate } from '../engine.js?v=1.6.1';
+import { bars, COLORS } from '../charts.js?v=1.6.1';
+import { resultView } from './result.js?v=1.6.1';
+import { eventsView } from './events.js?v=1.6.1';
+import { mediaView } from './media.js?v=1.6.1';
 
 export function sharedView(root, d, token, { onCopy }) {
   Object.assign(state, { sim: null, title: d.title, events: d.events, media: d.media });
