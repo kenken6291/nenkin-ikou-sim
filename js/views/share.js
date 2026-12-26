@@ -1,9 +1,9 @@
 /** 公開タブ：公開範囲、家族・友人の切り替え、LINE共有 */
-import { h, clear, field, busy, toast, ask, modal, copy, man } from '../ui.js?v=1.5.2';
-import { state, ensureSaved, openSim } from '../state.js?v=1.5.2';
-import { api } from '../api.js?v=1.5.2';
-import { stagesOf } from './result.js?v=1.5.2';
-import { ageText } from '../engine.js?v=1.5.2';
+import { h, clear, field, busy, toast, ask, modal, copy, man } from '../ui.js?v=1.5.3';
+import { state, ensureSaved, openSim } from '../state.js?v=1.5.3';
+import { api } from '../api.js?v=1.5.3';
+import { stagesOf } from './result.js?v=1.5.3';
+import { ageText } from '../engine.js?v=1.5.3';
 
 const LEVELS = [['private', '非公開', '自分だけが見られます'], ['link', 'リンクを知っている人', '会員登録していない人も見られます'], ['members', '登録会員', 'ログインした会員全員が見られます'], ['selected', '選んだ会員だけ', '下の一覧でオンにした人だけが見られます']];
 export const baseUrl = () => location.origin + location.pathname;

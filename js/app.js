@@ -1,17 +1,17 @@
 /** 起動と画面の切り替え */
-import { h, clear, toast, busy, ask } from './ui.js?v=1.5.2';
-import { api, hasToken, setToken, setAuthLost, isConfigured } from './api.js?v=1.5.2';
-import { state, recalc, restoreDraft, resetSim } from './state.js?v=1.5.2';
-import { authView, forceChangeView } from './views/auth.js?v=1.5.2';
-import { simulateView } from './views/simulate.js?v=1.5.2';
-import { eventsView } from './views/events.js?v=1.5.2';
-import { mediaView } from './views/media.js?v=1.5.2';
-import { shareView } from './views/share.js?v=1.5.2';
-import { aiView } from './views/ai.js?v=1.5.2';
-import { sharedView } from './views/shared.js?v=1.5.2';
-import { accountDialog } from './views/account.js?v=1.5.2';
-import { guide } from './views/guide.js?v=1.5.2';
-import { stopListening, stopSpeaking } from './speech.js?v=1.5.2';
+import { h, clear, toast, busy, ask } from './ui.js?v=1.5.3';
+import { api, hasToken, setToken, setAuthLost, isConfigured } from './api.js?v=1.5.3';
+import { state, recalc, restoreDraft, resetSim } from './state.js?v=1.5.3';
+import { authView, forceChangeView } from './views/auth.js?v=1.5.3';
+import { simulateView } from './views/simulate.js?v=1.5.3';
+import { eventsView } from './views/events.js?v=1.5.3';
+import { mediaView } from './views/media.js?v=1.5.3';
+import { shareView } from './views/share.js?v=1.5.3';
+import { aiView } from './views/ai.js?v=1.5.3';
+import { sharedView } from './views/shared.js?v=1.5.3';
+import { accountDialog } from './views/account.js?v=1.5.3';
+import { guide } from './views/guide.js?v=1.5.3';
+import { stopListening, stopSpeaking } from './speech.js?v=1.5.3';
 
 const root = document.getElementById('app');
 const shareToken = new URLSearchParams(location.search).get('s');

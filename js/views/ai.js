@@ -1,9 +1,9 @@
 /** AI相談タブ：モード、思考レベル、相談 */
-import { h, clear, busy, toast } from '../ui.js?v=1.5.2';
-import { state, settings } from '../state.js?v=1.5.2';
-import { api } from '../api.js?v=1.5.2';
-import { aiContext } from './result.js?v=1.5.2';
-import { voicePanel, speakButton } from '../speech.js?v=1.5.2';
+import { h, clear, busy, toast } from '../ui.js?v=1.5.3';
+import { state, settings } from '../state.js?v=1.5.3';
+import { api } from '../api.js?v=1.5.3';
+import { aiContext } from './result.js?v=1.5.3';
+import { voicePanel, speakButton } from '../speech.js?v=1.5.3';
 
 const C = () => window.APP_CONFIG;
 export function aiView(root) {

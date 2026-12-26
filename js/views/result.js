@@ -1,7 +1,7 @@
 /** 試算結果の表示（自分の試算と、共有された試算の両方で使う） */
-import { h, clear, man, yen, toast, download } from '../ui.js?v=1.5.2';
-import { bars, lines, COLORS } from '../charts.js?v=1.5.2';
-import { compareStarts, ageText, whoText, axisAge } from '../engine.js?v=1.5.2';
+import { h, clear, man, yen, toast, download } from '../ui.js?v=1.5.3';
+import { bars, lines, COLORS } from '../charts.js?v=1.5.3';
+import { compareStarts, ageText, whoText, axisAge } from '../engine.js?v=1.5.3';
 
 /** 期間カードで使う金額の項目。「今の物価」で見せるときに割り戻す */
 const MONEY = ['wage', 'bonus', 'business', 'benefit', 'kiso', 'kosei', 'kakyu', 'izoku', 'izokuBase', 'stopped', 'expense', 'incomeTax', 'resident', 'health', 'care', 'pensionPrem', 'empPrem', 'net', 'ownNet',
@@ -107,13 +107,12 @@ function plusRows(g, params) {
   const rows = [[g.alive ? 'あなたの手取り' : '配偶者の手取り', r(g.alive ? g.ownNet : g.net)]];
   if (params.spOn && g.alive && g.spAlive) rows.push(['配偶者の手取り', r(g.spNet)]);
   rows.push([`貯蓄の利子${params.savingsRate ? '' : '（利率0%）'}`, r(g.interest)]);
-  return h('dl', { class: 'plus' }, rows.slice(1).map(([t, v]) => [h('dt', {}, `${v < 0 ? '−' : '＋'} ${t}`), h('dd', {}, man(Math.abs(v)))]),
-    h('dt', { class: 'sum' }, '合計（月）'), h('dd', { class: 'sum' }, man(rows.reduce((t, x) => t + x[1], 0))));
+  return [h('dl', { class: 'plus' }, rows.map(([t, v], i) => [h('dt', {}, i ? `${v < 0 ? '−' : '＋'} ${t}` : t), h('dd', {}, man(i ? Math.abs(v) : v))])),
+    h('p', { class: 'big-num' }, h('small', {}, '合計 月平均'), h('b', {}, man(rows.reduce((t, x) => t + x[1], 0))))];
 }
 const cards = (result, onToggle, real) => stagesOf(result, real).map((g) => h('article', { class: `stage ${g.pension ? 'pen' : ''}` },
   h('h3', {}, !g.alive ? '配偶者ひとりの暮らし' : g.type === 'none' ? (g.pension ? '年金の暮らし' : '仕事も年金もない期間') : g.phase, g.type !== 'none' && g.pension ? h('span', {}, '＋年金') : null, g.spPension ? h('span', { class: 'sp' }, g.alive ? '＋配偶者の年金' : '＋年金') : null, g.survivor ? h('span', { class: g.alive ? '' : 'sp' }, '＋遺族年金') : null),
   h('p', { class: 'span' }, g.alive ? `${ageText(Math.max(0, g.from.ageM))}〜${ageText(g.to.ageM)}` : 'あなたの死亡後', g.from.spAgeM !== null ? [h('br'), g.spAlive ? `配偶者 ${ageText(Math.max(0, g.from.spAgeM))}〜${ageText(g.to.spAgeM)}` : '配偶者の死亡後'] : null),
-  h('p', { class: 'big-num' }, h('small', {}, g.from.spAgeM === null ? '手取り 月平均' : g.alive ? 'あなたの手取り 月平均' : '配偶者の手取り 月平均'), h('b', {}, man(g.alive ? g.ownNet : g.net))),
   plusRows(g, result.params),
   h('dl', {}, g.alive ? [h('dt', {}, '働く日'), h('dd', {}, g.type === 'none' ? 'なし' : `週${Math.round(g.days * 10) / 10}日`)] : null,
     g.from.spPhase ? [h('dt', {}, '配偶者の働く日'), h('dd', {}, `週${g.from.spWeekDays}日`)] : null,

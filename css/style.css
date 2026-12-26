@@ -78,7 +78,7 @@ output{font-weight:700;color:var(--pen);font-size:.92rem}
 .notes{background:var(--warn-bg);border-radius:14px;padding:1rem 1.1rem;margin-bottom:1rem}.notes ul{margin:.4rem 0 0;padding-left:1.2em}.notes li{margin-bottom:.35rem}
 
 /* 期間カードの内訳 */
-.stages-tool{margin-bottom:.3rem}.stage .plus{margin-bottom:.5rem}.stage .plus .sum{font-weight:700;color:var(--ink);border-top:1px solid var(--line);margin-top:.2rem;padding-top:.2rem}.stage .plus{column-gap:0;grid-template-columns:1fr auto!important}.stage .plus dd{text-align:right!important}.stages:has(.bd[open]){align-items:start}
+.stages-tool{margin-bottom:.3rem}.stage .plus{margin:.5rem 0 .4rem}.stage .plus dd{font-weight:400}.stage .plus+.big-num{border-top:1px solid var(--line);padding-top:.4rem;margin:0 0 .5rem}.stage .plus+.big-num b{font-size:2rem;font-weight:700}.stage .plus{column-gap:0;grid-template-columns:1fr auto!important}.stage .plus dd{text-align:right!important}.stages:has(.bd[open]){align-items:start}
 .bd{border-top:1px solid var(--line);margin-top:.5rem}.bd>summary{color:var(--work);font-weight:700;font-size:.92rem;padding:.55rem 0 0}
 .bd-unit,.bd-note{font-size:.82rem;color:var(--ink2)}.bd-note{line-height:1.55;margin-top:.4rem}
 .bd h4{margin:.8rem 0 .1rem;font-size:.9rem;line-height:1.4}.bd h4.sp{color:#a83c68}
