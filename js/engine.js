@@ -2,7 +2,7 @@
  * 計算エンジン（画面にもサーバーにも依存しない純粋な関数だけ）
  * 1月〜12月を月ごとに計算し、所得税は年末に確定させて各月へ割り戻します。
  */
-import { RATES } from './rates.js?v=1.6.3';
+import { RATES } from './rates.js?v=1.7.0';
 
 export const DEFAULT_PARAMS = {
   birth: '1964-06-15',
@@ -37,6 +37,7 @@ export const DEFAULT_PARAMS = {
   otherDeduction: 0,
   travelPct: 30, travelDraw: 200000, travelDrawUntil: 75, travelCap: 0,
   pensionUp: 0, livingUp: 0,
+  koukiRate: RATES.kouki.incomeRate * 100, koukiHead: RATES.kouki.perHead,
   healthRate: RATES.health.rate * 100,
   kokuhoRate: RATES.kokuho.incomeRate * 100, kokuhoHead: RATES.kokuho.perHead,
   care1Base: RATES.care1.base,
@@ -175,7 +176,7 @@ export function normalize(input) {
   p.savingsRate = clamp(p.savingsRate, 0, 20);
   p.travelPct = clamp(p.travelPct, 0, 100);
   p.pensionUp = clamp(p.pensionUp, -5, 10); p.livingUp = clamp(p.livingUp, -5, 10);
-  p.healthRate = clamp(p.healthRate, 0, 20); p.kokuhoRate = clamp(p.kokuhoRate, 0, 30);
+  p.healthRate = clamp(p.healthRate, 0, 20); p.kokuhoRate = clamp(p.kokuhoRate, 0, 30); p.koukiRate = clamp(p.koukiRate, 0, 30); p.koukiHead = Math.max(0, p.koukiHead);
   for (const [a, b] of [['kisoStart', 'koseiStart'], ['spKisoStart', 'spKoseiStart']]) {
     p[a] = clamp(Math.round(p[a]), 720, 900); p[b] = clamp(Math.round(p[b]), 720, 900);
     // 繰上げは基礎・厚生を同時に請求する決まり
@@ -283,7 +284,7 @@ export function simulate(input, events = [], R = RATES) {
   };
   const koukiYear = (t, cut) => {
     const base = Math.max(0, t.total - 430000);
-    return Math.min(R.kouki.cap, base * R.kouki.incomeRate + R.kouki.perHead * (1 - cut));
+    return Math.min(R.kouki.cap, base * p.koukiRate / 100 + p.koukiHead * (1 - cut));
   };
   const care1Year = (t, other) => {
     // 本人は非課税でも、夫婦の片方が課税なら段階が上がる
@@ -376,21 +377,23 @@ export function simulate(input, events = [], R = RATES) {
       const care2 = ageM >= 480 && m < A65;
       const prevSp = spAlive ? spTax[i >= 3 ? y - 1 : y - 2] : null;
       const cut = cutOf([alive ? prevTax : null, prevSp].filter(Boolean));
-      let health = 0, care = 0, pensionPrem = 0;
+      let health = 0, care = 0, pensionPrem = 0, plan = ''; // plan: 入っている健康保険
       if (!alive) { /* 負担なし */ } else if (inShaho) {
         const b = hs + bh;
+        plan = '勤め先の健康保険';
         health = b * (hr + R.health.kodomo) / 2;
         if (care2) care = b * R.health.care2 / 2;
         lastStd = hs; shahoEnd = null;
       } else {
         if (shahoEnd === null && lastStd) shahoEnd = m;
-        if (m >= M75) health = koukiYear(prevTax, cut) / 12;
-        else if (p.healthMode === 'fuyo') health = 0;
+        if (m >= M75) { plan = '後期高齢者医療'; health = koukiYear(prevTax, cut) / 12; }
+        else if (p.healthMode === 'fuyo') plan = '家族の扶養';
         else if (p.healthMode === 'ninkei' && lastStd && m < shahoEnd + 24) {
           const s = Math.min(lastStd, R.health.ninkeiStdCap);
+          plan = '任意継続';
           health = s * (hr + R.health.kodomo);
           if (care2) care = s * R.health.care2;
-        } else health = kokuhoYear(prevTax, care2, cut) / 12;
+        } else { plan = '国民健康保険'; health = kokuhoYear(prevTax, care2, cut) / 12; }
       }
       if (alive && m >= A65) care = care1Year(prevTax, prevSp) / 12;
       if (insured) pensionPrem = (ps + bp) * R.pension.premium / 2;
@@ -399,7 +402,7 @@ export function simulate(input, events = [], R = RATES) {
       const resident = alive ? (tax[i >= 5 ? y - 1 : y - 2] || tax[y - 1]).resident / 12 : 0;
 
       // ---- 配偶者の収入と負担
-      const sp = { spPhase: '', spWeekDays: 0, spIzoku: 0, izokuBase: 0, spKiso: 0, spKosei: 0, spStopped: 0, spWork: 0, spSalary: 0, spHealth: 0, spCare: 0, spKokunen: 0, spPensionPrem: 0, spEmpPrem: 0, spIncomeTax: 0, spResident: 0 };
+      const sp = { spPlan: '', spPhase: '', spWeekDays: 0, spIzoku: 0, izokuBase: 0, spKiso: 0, spKosei: 0, spStopped: 0, spWork: 0, spSalary: 0, spHealth: 0, spCare: 0, spKokunen: 0, spPensionPrem: 0, spEmpPrem: 0, spIncomeTax: 0, spResident: 0 };
       if (spAlive) {
         const a = m - sb.m0, g = spPhaseAt(m), pay = g ? phaseMonthly(g) : 0;
         const emp = !!g && g.type === 'employee', gw = emp ? pay : 0, gb = emp && (i === 5 || i === 11) ? Math.round(g.bonus / 2) : 0;
@@ -436,10 +439,12 @@ export function simulate(input, events = [], R = RATES) {
         const onIns = inShaho || (alive && p.healthMode === 'ninkei' && lastStd && m < shahoEnd + 24 && m < M75);
         if (ownIns) {
           const base = healthStd(gw) + gbh;
+          sp.spPlan = '勤め先の健康保険';
           sp.spHealth = base * (hr + R.health.kodomo) / 2;
           if (careAge) sp.spCare = base * R.health.care2 / 2;
-        } else if (m >= S75) sp.spHealth = koukiYear(prevSp, cut) / 12;
-        else if (!(canDep && (onIns || p.healthMode === 'fuyo'))) sp.spHealth = kokuhoYear(prevSp, careAge, cut) / 12;
+        } else if (m >= S75) { sp.spPlan = '後期高齢者医療'; sp.spHealth = koukiYear(prevSp, cut) / 12; }
+        else if (!(canDep && (onIns || p.healthMode === 'fuyo'))) { sp.spPlan = '国民健康保険'; sp.spHealth = kokuhoYear(prevSp, careAge, cut) / 12; }
+        else sp.spPlan = '家族の扶養';
         if (m >= S65) sp.spCare = care1Year(prevSp, alive ? prevTax : null) / 12;
         if (ownPen) sp.spPensionPrem = (gps + gbp) * R.pension.premium / 2;
         // 60歳未満で扶養に入れないとき（本人が65歳になった、厚生年金を抜けた、収入が多い）は国民年金
@@ -456,7 +461,7 @@ export function simulate(input, events = [], R = RATES) {
         ...sp, izokuBase: izokuBase || sp.izokuBase, spAgeM: p.spOn ? m - sb.m0 : null,
         ym, y, month: i + 1, ageM, phase: f ? f.name : alive ? '仕事なし' : '死亡後', type, alive, spAlive: p.spOn ? spAlive : null, izoku,
         wage, bonus, business, benefit, kiso, kosei, kakyu, stopped,
-        health, care, pensionPrem, empPrem, resident, incomeTax: 0,
+        health, care, pensionPrem, empPrem, resident, incomeTax: 0, plan, ownAdd: ownAccrued, spAdd: spAccrued,
         weekly, workDays: f && type !== 'none' ? f.daysPerWeek * 52 / 12 : 0,
         living: (p.spOn && alive !== spAlive ? p.livingAlone : p.living) * upL, family: p.family,
         bigExpense: i === 5 ? sum(p.expenses.filter((e) => e.year === y), (e) => e.amount) : 0, // 6月に払うものとする

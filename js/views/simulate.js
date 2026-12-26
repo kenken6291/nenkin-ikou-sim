@@ -1,12 +1,12 @@
 /** 試算タブ：入力と結果 */
-import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.6.3';
-import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.6.3';
-import { api } from '../api.js?v=1.6.3';
-import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.6.3';
-import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.6.3';
-import { speakButton } from '../speech.js?v=1.6.3';
-import { settings } from '../state.js?v=1.6.3';
-import { RATES } from '../rates.js?v=1.6.3';
+import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.7.0';
+import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.7.0';
+import { api } from '../api.js?v=1.7.0';
+import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.7.0';
+import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.7.0';
+import { speakButton } from '../speech.js?v=1.7.0';
+import { settings } from '../state.js?v=1.7.0';
+import { RATES } from '../rates.js?v=1.7.0';
 
 export function simulateView(root, { onNeedLogin, onEvents }) {
   const form = h('div', { class: 'form' }), out = h('div', { class: 'result' }), bar = h('div', { class: 'savebar' });
@@ -215,6 +215,8 @@ export function simulateView(root, { onNeedLogin, onEvents }) {
         field('健康保険料率（労使合計）', number(p.healthRate, (v) => set({ healthRate: v }), { unit: '%' }), '協会けんぽ東京は9.85%'),
         field('国保の所得割', number(p.kokuhoRate, (v) => set({ kokuhoRate: v }), { unit: '%' }), '目安の値です'),
         field('国保の均等割（年）', number(p.kokuhoHead, (v) => set({ kokuhoHead: v }), { unit: '円' }), '目安の値です'),
+        field('後期高齢者医療の所得割（75歳から）', number(p.koukiRate, (v) => set({ koukiRate: v }), { unit: '%' }), '全国平均は10.42%（令和8・9年度の医療分＋令和8年度の子ども分）'),
+        field('後期高齢者医療の均等割（年額・1人）', number(p.koukiHead, (v) => set({ koukiHead: v }), { unit: '円' }), '全国平均は57,434円。都道府県で違います'),
         field('介護保険の基準額（月）', number(p.care1Base, (v) => set({ care1Base: v }), { unit: '円' }), '65歳から。全国平均は6,225円'),
         field('その他の所得控除（年）', number(p.otherDeduction, (v) => set({ otherDeduction: v }), { unit: '万円', scale: 10000 }), 'iDeCo、生命保険料控除など'))));
     refs.forEach((f) => f());

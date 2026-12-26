@@ -1,7 +1,7 @@
 /** 試算結果の表示（自分の試算と、共有された試算の両方で使う） */
-import { h, clear, man, yen, toast, download } from '../ui.js?v=1.6.3';
-import { bars, lines, COLORS } from '../charts.js?v=1.6.3';
-import { startFactor, compareStarts, ageText, whoText, axisAge } from '../engine.js?v=1.6.3';
+import { h, clear, man, yen, toast, download } from '../ui.js?v=1.7.0';
+import { bars, lines, COLORS } from '../charts.js?v=1.7.0';
+import { startFactor, compareStarts, ageText, whoText, axisAge } from '../engine.js?v=1.7.0';
 
 /** 期間カードで使う金額の項目。「今の物価」で見せるときに割り戻す */
 const MONEY = ['wage', 'bonus', 'business', 'benefit', 'kiso', 'kosei', 'kakyu', 'izoku', 'izokuBase', 'stopped', 'expense', 'incomeTax', 'resident', 'health', 'care', 'pensionPrem', 'empPrem', 'net', 'ownNet',
@@ -10,16 +10,16 @@ const MONEY = ['wage', 'bonus', 'business', 'benefit', 'kiso', 'kosei', 'kakyu',
 const toReal = (r) => { const x = { ...r }; for (const k of MONEY) x[k] = (r[k] || 0) / r.price; return x; };
 
 /** 働き方と年金の状態が同じ期間ごとにまとめる。real を付けると、始めの年の物価に直した額になる */
-export function stagesOf(result, real) {
+export function stagesOf(result, real, splitPlan = true) { // splitPlan: 健康保険が変わるところ（75歳など）でも分ける
   const list = [];
   for (const r of real ? result.months.map(toReal) : result.months) {
     const on = r.kiso + r.kosei > 0;
     const spOn = r.spKiso + r.spKosei > 0;
     // 基礎と厚生で受給開始が違うときも分ける（受け取っていない月を平均に混ぜない）
     const kinds = [r.kiso > 0, r.kosei + r.stopped > 0, r.spKiso > 0, r.spKosei + r.spStopped > 0];
-    const key = `${r.phase}|${on}|${spOn}|${kinds}|${r.spPhase}|${r.alive}|${r.spAlive}|${r.izoku + r.spIzoku > 0}`;
+    const key = `${r.phase}|${on}|${spOn}|${kinds}|${splitPlan ? `${r.plan}/${r.spPlan}` : ''}|${r.spPhase}|${r.alive}|${r.spAlive}|${r.izoku + r.spIzoku > 0}`;
     let g = list[list.length - 1];
-    if (!g || g.key !== key) list.push(g = { key, kinds, phase: r.phase, type: r.type, pension: on, spPension: spOn, alive: r.alive, spAlive: r.spAlive, survivor: r.izoku + r.spIzoku > 0, rows: [] });
+    if (!g || g.key !== key) list.push(g = { key, kinds, plan: r.plan, spPlan: r.spPlan, phase: r.phase, type: r.type, pension: on, spPension: spOn, alive: r.alive, spAlive: r.spAlive, survivor: r.izoku + r.spIzoku > 0, rows: [] });
     g.rows.push(r);
   }
   return list.filter((g) => g.rows.length >= 3).map((g) => {
@@ -45,6 +45,7 @@ export function track(result) {
     h('div', { class: 'stations' }, result.milestones.filter((x) => x.kind === 'age').map((x) => h('span', { style: `left:${pos(x.m - m0)}` }, x.label))));
 }
 
+const planLine = (t) => (t && t !== '家族の扶養' ? `健康保険（${{ 国民健康保険: '国保', 勤め先の健康保険: '勤め先', 後期高齢者医療: '後期高齢者' }[t] || t}）` : '健康保険');
 /** 期間カードの内訳。合計が必ず合うように、円に丸めた各行を足して小計を出す */
 export function breakdownOf(g, params) {
   const avg = (k) => g.rows.reduce((t, r) => t + (r[k] || 0), 0) / g.rows.length;
@@ -54,9 +55,9 @@ export function breakdownOf(g, params) {
   const spSalary = avg('spSalary');
   const people = [
     person('あなた', [['給与', avg('wage')], ['賞与（月割り）', avg('bonus')], ['業務委託などの収入', avg('business')], ['雇用継続給付', avg('benefit')], ['基礎年金', avg('kiso')], ['厚生年金', avg('kosei')], ['加給年金', avg('kakyu')], ['遺族厚生年金', avg('izoku')]],
-      [['必要経費', avg('expense')], ['所得税', avg('incomeTax')], ['住民税', avg('resident')], ['健康保険', avg('health')], ['介護保険', avg('care')], ['年金保険料', avg('pensionPrem')], ['雇用保険', avg('empPrem')]]),
+      [['必要経費', avg('expense')], ['所得税', avg('incomeTax')], ['住民税', avg('resident')], [planLine(g.plan), avg('health')], ['介護保険', avg('care')], ['年金保険料', avg('pensionPrem')], ['雇用保険', avg('empPrem')]]),
     person('配偶者', [['給与・賞与', spSalary], ['業務委託などの収入（経費を引いた額）', avg('spWork') - spSalary], ['基礎年金', avg('spKiso')], ['厚生年金', avg('spKosei')], ['遺族厚生年金', avg('spIzoku')]],
-      [['所得税', avg('spIncomeTax')], ['住民税', avg('spResident')], ['健康保険', avg('spHealth')], ['介護保険', avg('spCare')], ['年金保険料', avg('spPensionPrem') + avg('spKokunen')], ['雇用保険', avg('spEmpPrem')]]),
+      [['所得税', avg('spIncomeTax')], ['住民税', avg('spResident')], [planLine(g.spPlan), avg('spHealth')], ['介護保険', avg('spCare')], ['年金保険料', avg('spPensionPrem') + avg('spKokunen')], ['雇用保険', avg('spEmpPrem')]]),
   ].filter((x) => x.income.length || x.cost.length);
   const travel = Math.round(avg('travel') * 12), parts = pick([[`家計の余りの${params.travelPct}%`, avg('travelSurplus') * 12], ['貯蓄の取り崩し', avg('travelDrawn') * 12]]);
   const adjust = travel - total(parts);
@@ -70,6 +71,9 @@ function pensionKinds(g, params) {
   const [k, w, sk, sw] = g.kinds, rows = [];
   if (g.alive && (k || w)) rows.push(['受け取る年金', kindName(k, w)]);
   if (params.spOn && g.spAlive && (sk || sw)) rows.push(['配偶者の年金', kindName(sk, sw)]);
+  const both = params.spOn && g.alive && g.spAlive;
+  if (g.alive && g.plan) rows.push([both ? 'あなたの健康保険' : '健康保険', g.plan.replace('勤め先の健康保険', '勤め先')]);
+  if (params.spOn && g.spAlive && g.spPlan) rows.push(['配偶者の健康保険', g.spPlan.replace('勤め先の健康保険', '勤め先')]);
   return rows.length ? h('dl', { class: 'kinds' }, rows.map(([t, v]) => [h('dt', {}, t), h('dd', {}, v)])) : null;
 }
 /** 年金額のもと。65歳の額と受給開始の年齢を書いて、設定の違いに気づけるようにする */
@@ -77,7 +81,8 @@ function pensionNote(g, p, sp) {
   const [k, w] = sp ? g.kinds.slice(2) : g.kinds, birth = sp ? p.spBirth : p.birth;
   const one = (name, base, start) => { const d = (startFactor(birth, start) - 1) * 100; return `${name}は65歳の額 ${yen(base)}を${ageText(start)}から（${Math.abs(d) < 0.05 ? '増減なし' : `${Math.abs(d).toFixed(1)}%${d < 0 ? '減' : '増'}`}）`; };
   const list = [k && one('基礎年金', sp ? p.spKiso65 : p.kiso65, sp ? p.spKisoStart : p.kisoStart), w && one('厚生年金', sp ? p.spKosei65 : p.kosei65, sp ? p.spKoseiStart : p.koseiStart)].filter(Boolean);
-  return list.length ? h('p', { class: 'bd-note' }, `${list.join('、')}。`) : null;
+  const add = w && (sp ? g.to.spAdd : g.to.ownAdd) >= 1 ? '厚生年金には、60歳以降に働いて増えた分も足しています。' : '';
+  return list.length ? h('p', { class: 'bd-note' }, `${list.join('、')}。${add}`) : null;
 }
 const signed = (v) => (v < 0 ? `−${yen(-v)}` : yen(v));
 const openStages = new Set(); // 入力を変えて描き直しても、開いた内訳を閉じない
@@ -229,7 +234,7 @@ export const downloadCsv = (title, result) => { download(`${title.replace(/[\\/:
 export function narration(result) {
   const say = (v) => man(v).replace('.0', '');
   const out = [];
-  stagesOf(result).forEach((g, i) => {
+  stagesOf(result, false, false).forEach((g, i) => {
     if (!g.alive) { out.push(`配偶者がひとりになってから、配偶者が${ageText(g.from.spAgeM)}から${ageText(g.to.spAgeM)}までは、${g.survivor ? '遺族年金を含めて、' : ''}手取りは月におよそ${say(g.net)}です。`); return; }
     out.push(`${ageText(g.from.ageM)}から${ageText(g.to.ageM)}までは、${g.spAlive === false ? 'ひとりの暮らしで、' : ''}${g.type === 'none' ? '仕事をせず、' : `${g.phase}で週に${Math.round(g.days * 10) / 10}日働き、`}${g.pension ? '年金を受け取って、' : ''}${g.spPension ? '配偶者の年金も入って、' : ''}${result.params.spOn ? '世帯の' : ''}手取りは月におよそ${say(g.net)}です。旅行に使えるのは年におよそ${say(g.travel)}です。`);
   });
