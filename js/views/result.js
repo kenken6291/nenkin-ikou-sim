@@ -1,7 +1,7 @@
 /** 試算結果の表示（自分の試算と、共有された試算の両方で使う） */
-import { h, clear, man, yen, toast, download } from '../ui.js?v=1.5.0';
-import { bars, lines, COLORS } from '../charts.js?v=1.5.0';
-import { compareStarts, ageText, whoText, axisAge } from '../engine.js?v=1.5.0';
+import { h, clear, man, yen, toast, download } from '../ui.js?v=1.5.1';
+import { bars, lines, COLORS } from '../charts.js?v=1.5.1';
+import { compareStarts, ageText, whoText, axisAge } from '../engine.js?v=1.5.1';
 
 /** 働き方と年金の状態が同じ期間ごとにまとめる */
 export function stagesOf(result) {
@@ -16,7 +16,7 @@ export function stagesOf(result) {
   }
   return list.filter((g) => g.rows.length >= 3).map((g) => {
     const n = g.rows.length, avg = (k) => g.rows.reduce((t, r) => t + r[k], 0) / n;
-    return { ...g, from: g.rows[0], to: g.rows[n - 1], net: avg('net'), work: avg('wage') + avg('bonus') + avg('business'), spIn: avg('spIncome'), pensionIn: avg('kiso') + avg('kosei') + avg('kakyu') + avg('izoku'), travel: avg('travel') * 12, days: g.rows[0].workDays * 12 / 52, weekly: g.rows[0].weekly };
+    return { ...g, from: g.rows[0], to: g.rows[n - 1], net: avg('net'), ownNet: avg('ownNet'), work: avg('wage') + avg('bonus') + avg('business'), spIn: avg('spIncome'), pensionIn: avg('kiso') + avg('kosei') + avg('kakyu') + avg('izoku'), travel: avg('travel') * 12, days: g.rows[0].workDays * 12 / 52, weekly: g.rows[0].weekly };
   });
 }
 
@@ -85,7 +85,7 @@ export function stageCards(result) {
 const cards = (result, onToggle) => stagesOf(result).map((g) => h('article', { class: `stage ${g.pension ? 'pen' : ''}` },
   h('h3', {}, !g.alive ? '配偶者ひとりの暮らし' : g.type === 'none' ? (g.pension ? '年金の暮らし' : '仕事も年金もない期間') : g.phase, g.type !== 'none' && g.pension ? h('span', {}, '＋年金') : null, g.spPension ? h('span', { class: 'sp' }, g.alive ? '＋配偶者の年金' : '＋年金') : null, g.survivor ? h('span', { class: g.alive ? '' : 'sp' }, '＋遺族年金') : null),
   h('p', { class: 'span' }, g.alive ? `${ageText(Math.max(0, g.from.ageM))}〜${ageText(g.to.ageM)}` : 'あなたの死亡後', g.from.spAgeM !== null ? [h('br'), g.spAlive ? `配偶者 ${ageText(Math.max(0, g.from.spAgeM))}〜${ageText(g.to.spAgeM)}` : '配偶者の死亡後'] : null),
-  h('p', { class: 'big-num' }, h('small', {}, g.from.spAgeM !== null ? '世帯の手取り 月平均' : '手取り 月平均'), h('b', {}, man(g.net))),
+  h('p', { class: 'big-num' }, h('small', {}, g.from.spAgeM === null ? '手取り 月平均' : g.alive ? 'あなたの手取り 月平均' : '配偶者の手取り 月平均'), h('b', {}, man(g.alive ? g.ownNet : g.net))),
   h('dl', {}, g.alive ? [h('dt', {}, '働く日'), h('dd', {}, g.type === 'none' ? 'なし' : `週${Math.round(g.days * 10) / 10}日`)] : null,
     g.from.spPhase ? [h('dt', {}, '配偶者の働く日'), h('dd', {}, `週${g.from.spWeekDays}日`)] : null,
     h('dt', {}, '旅行に使えるお金'), h('dd', {}, `年 ${man(g.travel)}`)),

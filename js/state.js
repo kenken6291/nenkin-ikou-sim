@@ -1,6 +1,6 @@
 /** 画面全体で共有する状態 */
-import { DEFAULT_PARAMS, simulate, summarize, migrate } from './engine.js?v=1.5.0';
-import { api } from './api.js?v=1.5.0';
+import { DEFAULT_PARAMS, simulate, summarize, migrate } from './engine.js?v=1.5.1';
+import { api } from './api.js?v=1.5.1';
 
 const DRAFT = 'ikou-sim-draft';
 const copyOf = (o) => JSON.parse(JSON.stringify(o));

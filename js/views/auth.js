@@ -1,7 +1,7 @@
 /** ログイン・会員登録・仮パスワード・パスワード変更 */
-import { h, clear, field, passwordBox, busy, copy, modal, toast } from '../ui.js?v=1.5.0';
-import { api, setToken } from '../api.js?v=1.5.0';
-import { state } from '../state.js?v=1.5.0';
+import { h, clear, field, passwordBox, busy, copy, modal, toast } from '../ui.js?v=1.5.1';
+import { api, setToken } from '../api.js?v=1.5.1';
+import { state } from '../state.js?v=1.5.1';
 
 const TERMS = [
   ['notice', '注意書き', 'この試算は、公表されている制度をもとにした概算です。実際の年金額・税金・保険料とは異なります。AI機能を使うと、試算結果や送った写真・文章がGoogleのGeminiへ送られます。無料枠で運用している場合、Googleのサービス改善に使われることがあるため、予約番号や口座番号などが写った写真は送らないでください。'],
