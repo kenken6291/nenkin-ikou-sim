@@ -1,8 +1,8 @@
 /** 空撮タブ：Google Earth Studio の映像や連番素材を予定にひもづける */
-import { h, clear, field, select, busy, toast, ask, modal, dateText } from '../ui.js?v=1.5.1';
-import { state, ensureSaved } from '../state.js?v=1.5.1';
-import { api } from '../api.js?v=1.5.1';
-import { exportKml } from './events.js?v=1.5.1';
+import { h, clear, field, select, busy, toast, ask, modal, dateText } from '../ui.js?v=1.5.2';
+import { state, ensureSaved } from '../state.js?v=1.5.2';
+import { api } from '../api.js?v=1.5.2';
+import { exportKml } from './events.js?v=1.5.2';
 
 /** 埋め込んでよいURLだけをプレビューにする */
 function preview(m) {

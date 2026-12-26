@@ -55,7 +55,7 @@ main{max-width:1320px;margin:0 auto;padding:1rem}
 .temp{font-size:1.7rem;font-weight:700;letter-spacing:.12em;background:var(--work-bg);border-radius:10px;text-align:center;padding:.7rem;margin:.6rem 0;overflow-wrap:anywhere;font-family:ui-monospace,Consolas,monospace;user-select:all}
 
 /* 試算 */
-.savebar{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;margin-bottom:1rem}.savebar .title{flex:1 1 220px;width:auto;font-weight:700;font-size:1.1rem}.mark{font-size:.88rem;color:var(--ink2)}
+.savebar{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;margin-bottom:1rem}.savebar .title{flex:1 1 220px;width:auto;min-width:0;max-width:100%;font-weight:700;font-size:1.1rem}.mark{font-size:.88rem;color:var(--ink2)}
 .split{display:grid;grid-template-columns:minmax(330px,410px) minmax(0,1fr);gap:1.2rem;align-items:start}
 .sec{background:#fff;border:1px solid var(--line);border-radius:14px;margin-bottom:.8rem}.sec>summary{padding:.8rem 1.1rem;font-weight:700;font-size:1.08rem;cursor:pointer}.sec-body{padding:0 1.1rem 1rem}
 .phase{border:1px solid var(--line);border-left:5px solid var(--work);border-radius:8px;padding:.6rem .9rem;margin:0 0 .9rem;min-width:0}.phase legend{font-weight:700;color:var(--work);padding:0 .3rem;font-size:.92rem}
@@ -78,7 +78,7 @@ output{font-weight:700;color:var(--pen);font-size:.92rem}
 .notes{background:var(--warn-bg);border-radius:14px;padding:1rem 1.1rem;margin-bottom:1rem}.notes ul{margin:.4rem 0 0;padding-left:1.2em}.notes li{margin-bottom:.35rem}
 
 /* 期間カードの内訳 */
-.stages-tool{margin-bottom:.2rem}.stages:has(.bd[open]){align-items:start}
+.stages-tool{margin-bottom:.3rem}.stage .plus{margin-bottom:.5rem}.stage .plus .sum{font-weight:700;color:var(--ink);border-top:1px solid var(--line);margin-top:.2rem;padding-top:.2rem}.stage .plus{column-gap:0;grid-template-columns:1fr auto!important}.stage .plus dd{text-align:right!important}.stages:has(.bd[open]){align-items:start}
 .bd{border-top:1px solid var(--line);margin-top:.5rem}.bd>summary{color:var(--work);font-weight:700;font-size:.92rem;padding:.55rem 0 0}
 .bd-unit,.bd-note{font-size:.82rem;color:var(--ink2)}.bd-note{line-height:1.55;margin-top:.4rem}
 .bd h4{margin:.8rem 0 .1rem;font-size:.9rem;line-height:1.4}.bd h4.sp{color:#a83c68}

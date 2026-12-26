@@ -1,12 +1,12 @@
 /** 試算タブ：入力と結果 */
-import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.5.1';
-import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.5.1';
-import { api } from '../api.js?v=1.5.1';
-import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.5.1';
-import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.5.1';
-import { speakButton } from '../speech.js?v=1.5.1';
-import { settings } from '../state.js?v=1.5.1';
-import { RATES } from '../rates.js?v=1.5.1';
+import { h, clear, field, number, select, busy, toast, ask, modal, man } from '../ui.js?v=1.5.2';
+import { state, setParams, subscribe, saveSim, openSim, resetSim } from '../state.js?v=1.5.2';
+import { api } from '../api.js?v=1.5.2';
+import { phaseMonthly, phaseShaho, ageText, startFactor } from '../engine.js?v=1.5.2';
+import { resultView, downloadCsv, csvOf, narration, aiContext } from './result.js?v=1.5.2';
+import { speakButton } from '../speech.js?v=1.5.2';
+import { settings } from '../state.js?v=1.5.2';
+import { RATES } from '../rates.js?v=1.5.2';
 
 export function simulateView(root, { onNeedLogin, onEvents }) {
   const form = h('div', { class: 'form' }), out = h('div', { class: 'result' }), bar = h('div', { class: 'savebar' });
@@ -192,12 +192,12 @@ export function simulateView(root, { onNeedLogin, onEvents }) {
         h('div', { class: 'grid2' },
           deathField('deathYear', 'あなたの死亡年', 'birth'), p.spOn ? deathField('spDeathYear', '配偶者の死亡年', 'spBirth') : null),
         p.spOn ? [h('div', { class: 'grid2' },
-          field('ひとりになったあとの生活費', number(p.aloneLiving, (v) => set({ aloneLiving: v }), { unit: '%', max: 150 }), '2人のときを100%とした割合。旅行の取り崩しも同じ割合にします'),
           field('遺族厚生年金', select(p.izoku, [['auto', '60歳から'], ['wife', '60歳前も'], ['none', 'なし']], (v) => set({ izoku: v })), '受け取り始める時期。残されるのが妻なら「60歳前も」。厚生年金の加入などが25年以上あることが条件です')),
-          h('p', { class: 'hint' }, '2人とも入れると、あとに残る人の死亡年まで計算します。葬儀などの費用は「大きい出費」に入れてください。')] : h('p', { class: 'hint' }, '入れた年まで計算します。')),
+          h('p', { class: 'hint' }, '2人とも入れると、あとに残る人の死亡年まで計算します。ひとりになったあとの生活費は「暮らしと旅行」で入れます。葬儀などの費用は「大きい出費」に入れてください。')] : h('p', { class: 'hint' }, '入れた年まで計算します。')),
       sec('大きい出費', p.expenses.length > 0, h('p', { class: 'hint' }, '家の修理、車の買い替え、子どもの結婚、葬儀などを、年と金額で入れます。貯蓄から引き、旅行予算は減らしません。金額は、そのときに払う額を入れてください。'), expenseEditor()),
       sec('暮らしと旅行', true, h('div', { class: 'grid2' },
-        field('毎月の生活費', number(p.living, (v) => set({ living: v }), { unit: '万円', scale: 10000 }), '始めの年の物価で'),
+        field(p.spOn ? '毎月の生活費（二人暮らし）' : '毎月の生活費', number(p.living, (v) => set({ living: v }), { unit: '万円', scale: 10000 }), '始めの年の物価で'),
+        p.spOn ? field('毎月の生活費（一人暮らし）', number(p.livingAlone, (v) => set({ livingAlone: v }), { unit: '万円', scale: 10000 }), '「死亡年の想定」で、ひとりになった年から使います。始めの年の物価で。旅行の取り崩しも同じ割合で変わります') : null,
         field('物価上昇率（年）', number(p.livingUp, (v) => set({ livingUp: v }), { unit: '%', min: -5, max: 10 }), '生活費と、旅行の取り崩し額・上限が毎年この割合で増えます'),
         field('年金の改定率（年）', number(p.pensionUp, (v) => set({ pensionUp: v }), { unit: '%', min: -5, max: 10 }), '年金が毎年増える割合。物価上昇率より低めに入れると、慎重な試算になります'),
         field('家族の手取り（月）', number(p.family, (v) => set({ family: v }), { unit: '万円', scale: 10000 }), p.spOn ? '配偶者の分は「配偶者」の欄に入れてください' : ''),

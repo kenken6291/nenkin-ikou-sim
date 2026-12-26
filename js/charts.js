@@ -1,5 +1,5 @@
 /** SVGグラフ（外部ライブラリなし） */
-import { h, man, yen } from './ui.js?v=1.5.1';
+import { h, man, yen } from './ui.js?v=1.5.2';
 
 const NS = 'http://www.w3.org/2000/svg';
 const s = (tag, attrs, text) => {

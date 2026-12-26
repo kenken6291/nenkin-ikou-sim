@@ -1,12 +1,18 @@
 /** 試算結果の表示（自分の試算と、共有された試算の両方で使う） */
-import { h, clear, man, yen, toast, download } from '../ui.js?v=1.5.1';
-import { bars, lines, COLORS } from '../charts.js?v=1.5.1';
-import { compareStarts, ageText, whoText, axisAge } from '../engine.js?v=1.5.1';
+import { h, clear, man, yen, toast, download } from '../ui.js?v=1.5.2';
+import { bars, lines, COLORS } from '../charts.js?v=1.5.2';
+import { compareStarts, ageText, whoText, axisAge } from '../engine.js?v=1.5.2';
 
-/** 働き方と年金の状態が同じ期間ごとにまとめる */
-export function stagesOf(result) {
+/** 期間カードで使う金額の項目。「今の物価」で見せるときに割り戻す */
+const MONEY = ['wage', 'bonus', 'business', 'benefit', 'kiso', 'kosei', 'kakyu', 'izoku', 'izokuBase', 'stopped', 'expense', 'incomeTax', 'resident', 'health', 'care', 'pensionPrem', 'empPrem', 'net', 'ownNet',
+  'spSalary', 'spWork', 'spKiso', 'spKosei', 'spIzoku', 'spStopped', 'spIncome', 'spCost', 'spIncomeTax', 'spResident', 'spHealth', 'spCare', 'spPensionPrem', 'spKokunen', 'spEmpPrem',
+  'family', 'living', 'travel', 'travelSurplus', 'travelDrawn', 'interestM'];
+const toReal = (r) => { const x = { ...r }; for (const k of MONEY) x[k] = (r[k] || 0) / r.price; return x; };
+
+/** 働き方と年金の状態が同じ期間ごとにまとめる。real を付けると、始めの年の物価に直した額になる */
+export function stagesOf(result, real) {
   const list = [];
-  for (const r of result.months) {
+  for (const r of real ? result.months.map(toReal) : result.months) {
     const on = r.kiso + r.kosei > 0;
     const spOn = r.spKiso + r.spKosei > 0;
     const key = `${r.phase}|${on}|${spOn}|${r.spPhase}|${r.alive}|${r.spAlive}|${r.izoku + r.spIzoku > 0}`;
@@ -16,7 +22,7 @@ export function stagesOf(result) {
   }
   return list.filter((g) => g.rows.length >= 3).map((g) => {
     const n = g.rows.length, avg = (k) => g.rows.reduce((t, r) => t + r[k], 0) / n;
-    return { ...g, from: g.rows[0], to: g.rows[n - 1], net: avg('net'), ownNet: avg('ownNet'), work: avg('wage') + avg('bonus') + avg('business'), spIn: avg('spIncome'), pensionIn: avg('kiso') + avg('kosei') + avg('kakyu') + avg('izoku'), travel: avg('travel') * 12, days: g.rows[0].workDays * 12 / 52, weekly: g.rows[0].weekly };
+    return { ...g, from: g.rows[0], to: g.rows[n - 1], net: avg('net'), ownNet: avg('ownNet'), spNet: avg('spIncome') - avg('spCost'), interest: avg('interestM'), work: avg('wage') + avg('bonus') + avg('business'), spIn: avg('spIncome'), pensionIn: avg('kiso') + avg('kosei') + avg('kakyu') + avg('izoku'), travel: avg('travel') * 12, days: g.rows[0].workDays * 12 / 52, weekly: g.rows[0].weekly };
   });
 }
 
@@ -54,7 +60,8 @@ export function breakdownOf(g, params) {
   const adjust = travel - total(parts);
   if (adjust) parts.push([adjust <= -1000 ? '上限を超えた分など' : '端数の調整', adjust]);
   return { people, net: total(people.map((x) => ['', x.net])), stopped: Math.round(avg('stopped') + avg('spStopped')),
-    home: pick([['家族の手取り', avg('family')], ['生活費', -avg('living')]]), travel: { parts, total: travel } };
+    interest: Math.round(avg('interestM')), izokuBase: Math.round(avg('izokuBase')),
+    home: pick([['家族の手取り', avg('family')], [params.spOn ? (g.alive && g.spAlive ? '生活費（二人）' : '生活費（一人）') : '生活費', -avg('living')]]), travel: { parts, total: travel } };
 }
 const signed = (v) => (v < 0 ? `−${yen(-v)}` : yen(v));
 const openStages = new Set(); // 入力を変えて描き直しても、開いた内訳を閉じない
@@ -67,25 +74,47 @@ function breakdown(g, params, onToggle) {
     h('p', { class: 'bd-unit' }, '月平均'),
     b.people.map((x) => [params.spOn ? h('h4', { class: x.who === '配偶者' ? 'sp' : '' }, x.who) : null,
       h('dl', {}, x.income.map((r) => line(r)), x.cost.map(([t, v]) => line([t, -v], 'minus')), params.spOn ? line([`${x.who}の手取り`, x.net], 'sum') : null)]),
-    h('dl', {}, line([netName, b.net], 'sum total'), b.home.map((r) => line(r, r[1] < 0 ? 'minus' : '')), line([left < 0 ? '家計の不足' : '家計の余り', left], 'sum')),
+    h('dl', {}, line([netName, b.net], 'sum total'), b.home.map((r) => line(r, r[1] < 0 ? 'minus' : '')), line([left < 0 ? '家計の不足' : '家計の余り', left], 'sum'),
+      line(['貯蓄の利子', b.interest]), b.interest ? line([left + b.interest < 0 ? '利子を足した不足' : '利子を足した余り', left + b.interest], 'sum') : null),
+    b.interest ? h('p', { class: 'bd-note' }, '利子は税引き後の額で、貯蓄に足されます。旅行に使えるお金の計算には入れていません。') : null,
+    g.survivor && b.izokuBase ? h('p', { class: 'bd-note' }, `遺族厚生年金は、亡くなった人の厚生年金 月${yen(b.izokuBase)}がもとです。65歳からは、その4分の3（または夫婦の厚生年金の半分ずつの合計の、多いほう）から、残された人の厚生年金を引いた額になります。`) : null,
     b.stopped > 0 ? h('p', { class: 'bd-note' }, `働いているため止まる厚生年金が、月${yen(b.stopped)}あります（上の額には入っていません）。`) : null,
     h('h4', {}, '旅行に使えるお金（年）'),
     h('dl', {}, b.travel.parts.map((r) => line(r, r[1] < 0 ? 'minus' : '')), line(['合計', b.travel.total], 'sum')),
     h('p', { class: 'bd-note' }, '旅行の額は1月〜12月の家計で決まるため、年の途中で切り替わる期間は、前後の期間の余りも含みます。'));
 }
 
+let realOn = true; // 物価上昇率を入れているとき、カードを今の物価に直して見せるか
 export function stageCards(result) {
-  const box = h('div', { class: 'stages' }, cards(result, () => sync()));
+  const y0 = result.years[0].y, canReal = result.params.livingUp !== 0;
+  const box = h('div', { class: 'stages' });
   const all = () => [...box.querySelectorAll('details.bd')];
   const btn = h('button', { type: 'button', class: 'text', onclick: () => { const open = !all().every((d) => d.open); all().forEach((d) => { d.open = open; }); } });
   const sync = () => { btn.textContent = all().every((d) => d.open) ? '内訳をすべて閉じる' : '内訳をすべて開く'; };
-  sync();
-  return [h('div', { class: 'row end stages-tool' }, btn), box];
+  const hint = h('p', { class: 'hint' });
+  const draw = () => {
+    const real = canReal && realOn;
+    clear(box, cards(result, sync, real)); sync();
+    hint.textContent = real ? `下の枠は、${y0}年の物価に直した額です。グラフと表は、その年に実際に受け取る額（将来の額）です。` : `下の枠は、その年に実際に受け取る額（将来の額）です。物価上昇率 年${result.params.livingUp}%と年金の改定率 年${result.params.pensionUp}%の分だけ、先の期間ほど大きく見えます。`;
+  };
+  const unit = canReal ? h('select', { 'aria-label': '枠の金額の表し方', value: realOn ? 'real' : 'future', onchange: (e) => { realOn = e.target.value === 'real'; draw(); } }, h('option', { value: 'real' }, '今の物価に直した額'), h('option', { value: 'future' }, '将来の額のまま')) : null;
+  draw();
+  return [h('div', { class: 'row between stages-tool' }, unit || h('span'), btn), canReal ? hint : null, box];
 }
-const cards = (result, onToggle) => stagesOf(result).map((g) => h('article', { class: `stage ${g.pension ? 'pen' : ''}` },
+/** 手取りに配偶者の分と利子を足す。表示どおりに足し算が合うよう、0.1万円単位にしてから合計する */
+function plusRows(g, params) {
+  const r = (v) => Math.round(v / 1000) * 1000;
+  const rows = [[g.alive ? 'あなたの手取り' : '配偶者の手取り', r(g.alive ? g.ownNet : g.net)]];
+  if (params.spOn && g.alive && g.spAlive) rows.push(['配偶者の手取り', r(g.spNet)]);
+  rows.push([`貯蓄の利子${params.savingsRate ? '' : '（利率0%）'}`, r(g.interest)]);
+  return h('dl', { class: 'plus' }, rows.slice(1).map(([t, v]) => [h('dt', {}, `${v < 0 ? '−' : '＋'} ${t}`), h('dd', {}, man(Math.abs(v)))]),
+    h('dt', { class: 'sum' }, '合計（月）'), h('dd', { class: 'sum' }, man(rows.reduce((t, x) => t + x[1], 0))));
+}
+const cards = (result, onToggle, real) => stagesOf(result, real).map((g) => h('article', { class: `stage ${g.pension ? 'pen' : ''}` },
   h('h3', {}, !g.alive ? '配偶者ひとりの暮らし' : g.type === 'none' ? (g.pension ? '年金の暮らし' : '仕事も年金もない期間') : g.phase, g.type !== 'none' && g.pension ? h('span', {}, '＋年金') : null, g.spPension ? h('span', { class: 'sp' }, g.alive ? '＋配偶者の年金' : '＋年金') : null, g.survivor ? h('span', { class: g.alive ? '' : 'sp' }, '＋遺族年金') : null),
   h('p', { class: 'span' }, g.alive ? `${ageText(Math.max(0, g.from.ageM))}〜${ageText(g.to.ageM)}` : 'あなたの死亡後', g.from.spAgeM !== null ? [h('br'), g.spAlive ? `配偶者 ${ageText(Math.max(0, g.from.spAgeM))}〜${ageText(g.to.spAgeM)}` : '配偶者の死亡後'] : null),
   h('p', { class: 'big-num' }, h('small', {}, g.from.spAgeM === null ? '手取り 月平均' : g.alive ? 'あなたの手取り 月平均' : '配偶者の手取り 月平均'), h('b', {}, man(g.alive ? g.ownNet : g.net))),
+  plusRows(g, result.params),
   h('dl', {}, g.alive ? [h('dt', {}, '働く日'), h('dd', {}, g.type === 'none' ? 'なし' : `週${Math.round(g.days * 10) / 10}日`)] : null,
     g.from.spPhase ? [h('dt', {}, '配偶者の働く日'), h('dd', {}, `週${g.from.spWeekDays}日`)] : null,
     h('dt', {}, '旅行に使えるお金'), h('dd', {}, `年 ${man(g.travel)}`)),

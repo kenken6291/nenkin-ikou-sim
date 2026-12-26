@@ -1,6 +1,6 @@
 /** 音声入力（間が空いても続ける）と読み上げ */
-import { api } from './api.js?v=1.5.1';
-import { h, toast } from './ui.js?v=1.5.1';
+import { api } from './api.js?v=1.5.2';
+import { h, toast } from './ui.js?v=1.5.2';
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 export const canListen = !!SR;
