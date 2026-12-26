@@ -2,7 +2,7 @@
  * 計算エンジン（画面にもサーバーにも依存しない純粋な関数だけ）
  * 1月〜12月を月ごとに計算し、所得税は年末に確定させて各月へ割り戻します。
  */
-import { RATES } from './rates.js?v=1.4.0';
+import { RATES } from './rates.js?v=1.5.0';
 
 export const DEFAULT_PARAMS = {
   birth: '1964-06-15',
@@ -499,7 +499,8 @@ export function simulate(input, events = [], R = RATES) {
     const price = Math.pow(1 + p.livingUp / 100, y - Y0); // 物価。取り崩し額と上限も同じだけ増やす
     const big = sum(rows, (r) => r.bigExpense), alone = p.spOn && rows[0].alive !== rows[0].spAlive ? p.aloneLiving / 100 : 1;
     const draw = ageEnd <= p.travelDrawUntil ? Math.min(p.travelDraw * price * alone, Math.max(0, balance + Math.min(0, surplus) - big)) : 0;
-    let travel = Math.max(0, surplus) * p.travelPct / 100 + draw;
+    const fromSurplus = Math.max(0, surplus) * p.travelPct / 100;
+    let travel = fromSurplus + draw;
     if (p.travelCap > 0) travel = Math.min(travel, p.travelCap * price);
     travel = Math.floor(travel / 1000) * 1000;
     const travelEvent = sum(rows, (r) => r.travelEvent);
@@ -508,6 +509,7 @@ export function simulate(input, events = [], R = RATES) {
     let accrued = 0, keepAccrued = 0;
     rows.forEach((r, i) => {
       r.travel = travel / 12;
+      r.travelSurplus = fromSurplus / 12; r.travelDrawn = draw / 12; // 旅行予算の内訳（上限と端数の調整前）
       accrued += Math.max(0, balance) * p.savingsRate / 100 / 12;
       r.interest = i === 11 ? Math.floor(accrued * (1 - R.interestTax)) : 0;
       balance += r.surplus + r.lump - r.travel - r.otherEvent - r.bigExpense - (i === 11 ? over : 0) + r.interest;

@@ -1,7 +1,7 @@
 /** 試算結果の表示（自分の試算と、共有された試算の両方で使う） */
-import { h, clear, man, yen, toast, download } from '../ui.js?v=1.4.0';
-import { bars, lines, COLORS } from '../charts.js?v=1.4.0';
-import { compareStarts, ageText, whoText, axisAge } from '../engine.js?v=1.4.0';
+import { h, clear, man, yen, toast, download } from '../ui.js?v=1.5.0';
+import { bars, lines, COLORS } from '../charts.js?v=1.5.0';
+import { compareStarts, ageText, whoText, axisAge } from '../engine.js?v=1.5.0';
 
 /** 働き方と年金の状態が同じ期間ごとにまとめる */
 export function stagesOf(result) {
@@ -37,13 +37,59 @@ export function track(result) {
     h('div', { class: 'stations' }, result.milestones.filter((x) => x.kind === 'age').map((x) => h('span', { style: `left:${pos(x.m - m0)}` }, x.label))));
 }
 
-export const stageCards = (result) => h('div', { class: 'stages' }, stagesOf(result).map((g) => h('article', { class: `stage ${g.pension ? 'pen' : ''}` },
+/** 期間カードの内訳。合計が必ず合うように、円に丸めた各行を足して小計を出す */
+export function breakdownOf(g, params) {
+  const avg = (k) => g.rows.reduce((t, r) => t + (r[k] || 0), 0) / g.rows.length;
+  const pick = (list) => list.map(([t, v]) => [t, Math.round(v)]).filter((x) => x[1] !== 0);
+  const total = (list) => list.reduce((t, x) => t + x[1], 0);
+  const person = (who, income, cost) => { const a = pick(income), b = pick(cost); return { who, income: a, cost: b, net: total(a) - total(b) }; };
+  const spSalary = avg('spSalary');
+  const people = [
+    person('あなた', [['給与', avg('wage')], ['賞与（月割り）', avg('bonus')], ['業務委託などの収入', avg('business')], ['雇用継続給付', avg('benefit')], ['基礎年金', avg('kiso')], ['厚生年金', avg('kosei')], ['加給年金', avg('kakyu')], ['遺族厚生年金', avg('izoku')]],
+      [['必要経費', avg('expense')], ['所得税', avg('incomeTax')], ['住民税', avg('resident')], ['健康保険', avg('health')], ['介護保険', avg('care')], ['年金保険料', avg('pensionPrem')], ['雇用保険', avg('empPrem')]]),
+    person('配偶者', [['給与・賞与', spSalary], ['業務委託などの収入（経費を引いた額）', avg('spWork') - spSalary], ['基礎年金', avg('spKiso')], ['厚生年金', avg('spKosei')], ['遺族厚生年金', avg('spIzoku')]],
+      [['所得税', avg('spIncomeTax')], ['住民税', avg('spResident')], ['健康保険', avg('spHealth')], ['介護保険', avg('spCare')], ['年金保険料', avg('spPensionPrem') + avg('spKokunen')], ['雇用保険', avg('spEmpPrem')]]),
+  ].filter((x) => x.income.length || x.cost.length);
+  const travel = Math.round(avg('travel') * 12), parts = pick([[`家計の余りの${params.travelPct}%`, avg('travelSurplus') * 12], ['貯蓄の取り崩し', avg('travelDrawn') * 12]]);
+  const adjust = travel - total(parts);
+  if (adjust) parts.push([adjust <= -1000 ? '上限を超えた分など' : '端数の調整', adjust]);
+  return { people, net: total(people.map((x) => ['', x.net])), stopped: Math.round(avg('stopped') + avg('spStopped')),
+    home: pick([['家族の手取り', avg('family')], ['生活費', -avg('living')]]), travel: { parts, total: travel } };
+}
+const signed = (v) => (v < 0 ? `−${yen(-v)}` : yen(v));
+const openStages = new Set(); // 入力を変えて描き直しても、開いた内訳を閉じない
+function breakdown(g, params, onToggle) {
+  const b = breakdownOf(g, params), netName = params.spOn ? '世帯の手取り' : '手取り';
+  const line = ([t, v], cls) => h('div', { class: cls }, h('dt', {}, t), h('dd', {}, signed(v)));
+  const left = b.net + b.home.reduce((t, x) => t + x[1], 0);
+  return h('details', { class: 'bd', open: openStages.has(g.key), ontoggle: (e) => { openStages[e.target.open ? 'add' : 'delete'](g.key); onToggle(); } },
+    h('summary', {}, '内訳'),
+    h('p', { class: 'bd-unit' }, '月平均'),
+    b.people.map((x) => [params.spOn ? h('h4', { class: x.who === '配偶者' ? 'sp' : '' }, x.who) : null,
+      h('dl', {}, x.income.map((r) => line(r)), x.cost.map(([t, v]) => line([t, -v], 'minus')), params.spOn ? line([`${x.who}の手取り`, x.net], 'sum') : null)]),
+    h('dl', {}, line([netName, b.net], 'sum total'), b.home.map((r) => line(r, r[1] < 0 ? 'minus' : '')), line([left < 0 ? '家計の不足' : '家計の余り', left], 'sum')),
+    b.stopped > 0 ? h('p', { class: 'bd-note' }, `働いているため止まる厚生年金が、月${yen(b.stopped)}あります（上の額には入っていません）。`) : null,
+    h('h4', {}, '旅行に使えるお金（年）'),
+    h('dl', {}, b.travel.parts.map((r) => line(r, r[1] < 0 ? 'minus' : '')), line(['合計', b.travel.total], 'sum')),
+    h('p', { class: 'bd-note' }, '旅行の額は1月〜12月の家計で決まるため、年の途中で切り替わる期間は、前後の期間の余りも含みます。'));
+}
+
+export function stageCards(result) {
+  const box = h('div', { class: 'stages' }, cards(result, () => sync()));
+  const all = () => [...box.querySelectorAll('details.bd')];
+  const btn = h('button', { type: 'button', class: 'text', onclick: () => { const open = !all().every((d) => d.open); all().forEach((d) => { d.open = open; }); } });
+  const sync = () => { btn.textContent = all().every((d) => d.open) ? '内訳をすべて閉じる' : '内訳をすべて開く'; };
+  sync();
+  return [h('div', { class: 'row end stages-tool' }, btn), box];
+}
+const cards = (result, onToggle) => stagesOf(result).map((g) => h('article', { class: `stage ${g.pension ? 'pen' : ''}` },
   h('h3', {}, !g.alive ? '配偶者ひとりの暮らし' : g.type === 'none' ? (g.pension ? '年金の暮らし' : '仕事も年金もない期間') : g.phase, g.type !== 'none' && g.pension ? h('span', {}, '＋年金') : null, g.spPension ? h('span', { class: 'sp' }, g.alive ? '＋配偶者の年金' : '＋年金') : null, g.survivor ? h('span', { class: g.alive ? '' : 'sp' }, '＋遺族年金') : null),
   h('p', { class: 'span' }, g.alive ? `${ageText(Math.max(0, g.from.ageM))}〜${ageText(g.to.ageM)}` : 'あなたの死亡後', g.from.spAgeM !== null ? [h('br'), g.spAlive ? `配偶者 ${ageText(Math.max(0, g.from.spAgeM))}〜${ageText(g.to.spAgeM)}` : '配偶者の死亡後'] : null),
   h('p', { class: 'big-num' }, h('small', {}, g.from.spAgeM !== null ? '世帯の手取り 月平均' : '手取り 月平均'), h('b', {}, man(g.net))),
   h('dl', {}, g.alive ? [h('dt', {}, '働く日'), h('dd', {}, g.type === 'none' ? 'なし' : `週${Math.round(g.days * 10) / 10}日`)] : null,
     g.from.spPhase ? [h('dt', {}, '配偶者の働く日'), h('dd', {}, `週${g.from.spWeekDays}日`)] : null,
-    h('dt', {}, '旅行に使えるお金'), h('dd', {}, `年 ${man(g.travel)}`)))));
+    h('dt', {}, '旅行に使えるお金'), h('dd', {}, `年 ${man(g.travel)}`)),
+  breakdown(g, result.params, onToggle)));
 
 const yearTip = (v, sp) => [[sp ? '世帯の手取り' : '手取り', yen(v.net), COLORS.ink], ['仕事', yen(v.work), COLORS.work], ['雇用継続給付', yen(v.benefit), COLORS.benefit], ['基礎年金', yen(v.kiso), COLORS.kiso], ['厚生年金', yen(v.kosei), COLORS.kosei], ['税金', yen(v.incomeTax + v.resident)], ['社会保険料', yen(v.health + v.care + v.pensionPrem + v.empPrem)],
   ['遺族厚生年金', yen(v.izoku), COLORS.kosei], ['配偶者の年金', yen(v.spKiso + v.spKosei), COLORS.spouse], ['配偶者の遺族厚生年金', yen(v.spIzoku), COLORS.spouse], ['配偶者の仕事', yen(v.spWork), COLORS.spouse], ['配偶者の税・保険料', yen(v.spCost)]].filter((x) => x[1] !== '0円');

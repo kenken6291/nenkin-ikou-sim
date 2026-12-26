@@ -77,6 +77,16 @@ output{font-weight:700;color:var(--pen);font-size:.92rem}
 .stage dl{display:grid;grid-template-columns:auto auto;justify-content:space-between;margin:0;font-size:.9rem;border-top:1px solid var(--line);padding-top:.4rem}.stage dt{color:var(--ink2)}.stage dd{margin:0;font-weight:700;text-align:right}
 .notes{background:var(--warn-bg);border-radius:14px;padding:1rem 1.1rem;margin-bottom:1rem}.notes ul{margin:.4rem 0 0;padding-left:1.2em}.notes li{margin-bottom:.35rem}
 
+/* 期間カードの内訳 */
+.stages-tool{margin-bottom:.2rem}.stages:has(.bd[open]){align-items:start}
+.bd{border-top:1px solid var(--line);margin-top:.5rem}.bd>summary{color:var(--work);font-weight:700;font-size:.92rem;padding:.55rem 0 0}
+.bd-unit,.bd-note{font-size:.82rem;color:var(--ink2)}.bd-note{line-height:1.55;margin-top:.4rem}
+.bd h4{margin:.8rem 0 .1rem;font-size:.9rem;line-height:1.4}.bd h4.sp{color:#a83c68}
+.stage .bd dl{display:block;border:0;padding:0;font-size:.86rem;font-variant-numeric:tabular-nums}
+.bd dl>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 .6rem;padding:.12rem 0}.stage .bd dd{font-weight:400;margin:0 0 0 auto;white-space:nowrap;text-align:right}.bd .minus dd{color:var(--bad)}
+.bd .sum{border-top:1px solid var(--line);margin-top:.2rem;padding-top:.25rem}.stage .bd .sum dt,.stage .bd .sum dd{font-weight:700;color:var(--ink)}
+.bd .total{border-top:2px solid var(--ink);margin-top:.7rem}
+
 /* グラフ */
 .chart-wrap{position:relative}.chart{width:100%}.chart svg{display:block;max-width:100%}
 .grid{stroke:#e2e9ee}.zero{stroke:#8296a6}.cross{stroke:var(--ink);stroke-dasharray:3 3}
@@ -125,6 +135,7 @@ dialog{border:0;border-radius:16px;padding:0;width:min(600px,calc(100vw - 1.4rem
   .auth{grid-template-columns:minmax(0,1fr);align-content:start;padding:1.2rem .9rem}.auth-lead p{margin:.6rem 0}
   .add-contact{grid-template-columns:1fr}.stages{grid-template-columns:1fr 1fr}
 }
+@media (max-width:600px){.stage:has(.bd[open]){grid-column:1/-1}}
 @media (max-width:460px){.stage{padding:.7rem}.big-num b{font-size:1.4rem}.stage dl{grid-template-columns:1fr}.stage dd{text-align:left;margin-bottom:.2rem}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media print{header,.form,.savebar .row,.mark,summary,#toast{display:none!important}.split{display:block}body{background:#fff}.card,.stage{break-inside:avoid}.track{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
